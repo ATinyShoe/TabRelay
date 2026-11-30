@@ -76,7 +76,8 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *context) 
 
 @implementation App {
     NSWindow *_setup, *_capture;
-    NSPopUpButton *_devices, *_languages, *_deviceLanguage;
+    NSPopUpButton *_devices, *_languages, *_deviceLanguage, *_pointerSources;
+    NSMenu *_sourceMenu;
     NSTextField *_status, *_destination, *_shortcutHint, *_captureHint, *_routeLabel, *_deviceFeedback;
     NSImageView *_statusIcon;
     NSMenuItem *_menuToggle, *_menuClose, *_menuQuit, *_menuSettings;
@@ -107,8 +108,10 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *context) 
     uint8_t _heldAtEntry;
 }
 - (void)buildWindows {
-    _setup = windowWithSize(526,601,@"TabRelay"); _setup.delegate = self;
-    NSView *v = _setup.contentView;
+    _setup = windowWithSize(526,639,@"TabRelay"); _setup.delegate = self;
+    NSView *root = _setup.contentView;
+    NSView *v = [[NSView alloc] initWithFrame:NSMakeRect(0,38,526,601)];
+    [root addSubview:v];
     headerIcon(v,NSMakeRect(25,532,50,50),@"keyboard");
     label(v,NSMakeRect(89,553,274,31),NSLocalizedString(@"Connection settings", nil),25,NSFontWeightBold,NSColor.labelColor);
     _routeLabel = label(v,NSMakeRect(90,532,405,20),NSLocalizedString(@"Input target · This Mac", nil),13,NSFontWeightRegular,NSColor.secondaryLabelColor);
@@ -174,10 +177,19 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *context) 
     _deviceLanguage.target = self; _deviceLanguage.action = @selector(changeDeviceLanguage:);
     [input addSubview:_deviceLanguage];
 
-    NSButton *quit = textButton(v,NSMakeRect(19,22,105,30),NSLocalizedString(@"Quit TabRelay", nil),self,@selector(quit:));
+    NSString *sourceLabel = NSLocalizedString(@"Pointer input",nil);
+    label(root,NSMakeRect(26,68,230,22),sourceLabel,13,NSFontWeightMedium,NSColor.labelColor);
+    _pointerSources = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(274,66,228,29) pullsDown:NO];
+    [_pointerSources addItemsWithTitles:@[NSLocalizedString(@"System pointer",nil),
+        NSLocalizedString(@"Trackpad contacts",nil),NSLocalizedString(@"Raw mouse",nil)]];
+    [_pointerSources selectItemAtIndex:_pointer.preferredSource];
+    [_pointerSources setAccessibilityLabel:sourceLabel];
+    _pointerSources.target = self; _pointerSources.action = @selector(changePointerSource:);
+    [root addSubview:_pointerSources];
+    NSButton *quit = textButton(root,NSMakeRect(19,22,105,30),NSLocalizedString(@"Quit TabRelay", nil),self,@selector(quit:));
     quit.contentTintColor = NSColor.secondaryLabelColor;
-    button(v,NSMakeRect(264,18,90,35),NSLocalizedString(@"Close", nil),self,@selector(closeSettings:));
-    _start = button(v,NSMakeRect(359,18,146,35),NSLocalizedString(@"Pair device", nil),self,@selector(primary:));
+    button(root,NSMakeRect(264,18,90,35),NSLocalizedString(@"Close", nil),self,@selector(closeSettings:));
+    _start = button(root,NSMakeRect(359,18,146,35),NSLocalizedString(@"Pair device", nil),self,@selector(primary:));
     _start.bezelColor = accent();
 
     _capture = windowWithSize(435,187,@"TabRelay"); _capture.delegate = self; _capture.acceptsMouseMovedEvents = YES;
@@ -214,9 +226,8 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *context) 
     _menuToggle = [self add:NSLocalizedString(@"Switch input target", nil) action:@selector(toggle:) key:@"" to:menu];
     [self add:NSLocalizedString(@"Connection settings…", nil) action:@selector(show:) key:@"" to:menu];
     NSMenuItem *source = [menu addItemWithTitle:NSLocalizedString(@"Pointer input",nil) action:nil keyEquivalent:@""];
-    source.submenu = [NSMenu new];
-    NSArray *sources = @[NSLocalizedString(@"System pointer",nil), NSLocalizedString(@"Trackpad contacts",nil),
-                         NSLocalizedString(@"Raw mouse",nil)];
+    _sourceMenu = [NSMenu new]; source.submenu = _sourceMenu;
+    NSArray *sources = _pointerSources.itemTitles;
     for (NSInteger i = 0; i < (NSInteger)sources.count; i++) {
         NSMenuItem *choice = [self add:sources[i] action:@selector(changePointerSource:) key:@"" to:source.submenu];
         choice.tag = i;
@@ -228,12 +239,14 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *context) 
     [self add:NSLocalizedString(@"Quit TabRelay", nil) action:@selector(quit:) key:@"" to:menu];
     _item.menu = menu;
 }
-- (void)changePointerSource:(NSMenuItem *)sender {
+- (void)changePointerSource:(id)sender {
     if (_active) [self leave:YES];
-    _pointer.preferredSource = sender.tag;
-    [NSUserDefaults.standardUserDefaults setInteger:sender.tag forKey:@"PointerInputSource"];
-    for (NSMenuItem *choice in sender.menu.itemArray)
-        choice.state = choice == sender ? NSControlStateValueOn : NSControlStateValueOff;
+    NSInteger selected = sender == _pointerSources ? _pointerSources.indexOfSelectedItem : [sender tag];
+    _pointer.preferredSource = selected;
+    [NSUserDefaults.standardUserDefaults setInteger:selected forKey:@"PointerInputSource"];
+    [_pointerSources selectItemAtIndex:selected];
+    for (NSMenuItem *choice in _sourceMenu.itemArray)
+        choice.state = choice.tag == selected ? NSControlStateValueOn : NSControlStateValueOff;
 }
 - (void)updatePointerFeedback {
     if (!_active || _pointer.preferredSource == PointerSourceSystem) return;

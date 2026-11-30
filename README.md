@@ -25,7 +25,7 @@ Use your computer’s keyboard, trackpad, and mouse to control a phone or tablet
 
 ## macOS pointer preview
 
-In the menu bar, open **Pointer input** before sharing. Choose **Trackpad contacts** for one-finger movement or **Raw mouse** for an external mouse. **System pointer** restores the original behavior. The two alternate modes send measured deltas without splitting a sample for smoothing. If a raw mouse is unavailable, the app uses the system pointer. Each mode uses the same Bluetooth connection.
+In **Connection settings**, open **Pointer input** before sharing. Choose **Trackpad contacts** for one-finger movement or **Raw mouse** for an external mouse. **System pointer** restores the original behavior. The two alternate modes send measured deltas without splitting a sample for smoothing. If a raw mouse is unavailable, the app uses the system pointer. Each mode uses the same Bluetooth connection.
 
 ## Connect from Windows
 
