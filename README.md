@@ -23,6 +23,10 @@ Use your computer’s keyboard, trackpad, and mouse to control a phone or tablet
 
 <img src="docs/key-mappings.png" width="460" alt="The macOS key mapping editor with Command+C on the Mac mapped to Ctrl+C on the device">
 
+## macOS pointer preview
+
+In the menu bar, open **Pointer input** before sharing. Choose **Trackpad contacts** for one-finger movement or **Raw mouse** for an external mouse. **System pointer** restores the original behavior. The two alternate modes send measured deltas without splitting a sample for smoothing. If a raw mouse is unavailable, the app uses the system pointer. Each mode uses the same Bluetooth connection.
+
 ## Connect from Windows
 
 Unzip the preview, open **TabRelay.exe**, and click **Start Bluetooth**. Pair the PC from the phone or tablet. When the device appears in TabRelay, select it and click **Share input**. Press **Ctrl + Alt + P** to switch back. Switching away from the sharing window also returns control to the PC.

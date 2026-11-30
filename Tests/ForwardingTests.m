@@ -19,6 +19,7 @@
 @interface TestPointerCapture : NSObject
 @property BOOL active;
 @property NSUInteger starts;
+@property PointerSource activeSource, preferredSource;
 @end
 @implementation TestPointerCapture
 - (BOOL)startInWindow:(id)window { self.starts++; self.active = YES; return YES; }

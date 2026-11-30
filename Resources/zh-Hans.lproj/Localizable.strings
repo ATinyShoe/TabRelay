@@ -105,3 +105,11 @@
 "Choose a key with ⌘, ⌃ or ⌥. ⌘Q and ⌘W are unavailable as global switches." = "请用 ⌘、⌃ 或 ⌥ 搭配一个键。全局切换键不支持 ⌘Q 和 ⌘W。";
 "System default" = "跟随系统";
 "Smooth pointer movement" = "平滑指针移动";
+"Pointer input" = "指针输入方式";
+"System pointer" = "系统指针";
+"Trackpad contacts" = "触控板触点";
+"Raw mouse" = "鼠标原始位移";
+"Raw mouse input" = "正在使用鼠标原始位移";
+"Trackpad contact input" = "正在使用触控板触点";
+"Raw mouse unavailable · Using system pointer" = "未检测到原始鼠标，已使用系统指针";
+"Waiting for trackpad contact · Using system pointer" = "等待触控板触点，暂用系统指针";

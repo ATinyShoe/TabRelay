@@ -10,7 +10,7 @@ cp Info.plist "$contents/"
 mkdir -p "$contents/Resources"
 COPYFILE_DISABLE=1 rsync -r --exclude='._*' Resources/ "$contents/Resources/"
 xcrun clang -fobjc-arc -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations \
-  -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 -framework Cocoa -framework Carbon -framework IOBluetooth \
+  -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 -framework GameController -framework Cocoa -framework Carbon -framework IOBluetooth \
   Sources/*.m -o "$contents/MacOS/TabRelay"
 codesign --force --sign "${TABRELAY_SIGN_IDENTITY:--}" --timestamp=none "$stage/TabRelay.app"
 mkdir -p "$app/Contents/MacOS"

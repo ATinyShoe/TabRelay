@@ -213,11 +213,34 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *context) 
     NSMenu *menu = [NSMenu new];
     _menuToggle = [self add:NSLocalizedString(@"Switch input target", nil) action:@selector(toggle:) key:@"" to:menu];
     [self add:NSLocalizedString(@"Connection settings…", nil) action:@selector(show:) key:@"" to:menu];
+    NSMenuItem *source = [menu addItemWithTitle:NSLocalizedString(@"Pointer input",nil) action:nil keyEquivalent:@""];
+    source.submenu = [NSMenu new];
+    NSArray *sources = @[NSLocalizedString(@"System pointer",nil), NSLocalizedString(@"Trackpad contacts",nil),
+                         NSLocalizedString(@"Raw mouse",nil)];
+    for (NSInteger i = 0; i < (NSInteger)sources.count; i++) {
+        NSMenuItem *choice = [self add:sources[i] action:@selector(changePointerSource:) key:@"" to:source.submenu];
+        choice.tag = i;
+        choice.state = i == _pointer.preferredSource ? NSControlStateValueOn : NSControlStateValueOff;
+    }
     NSMenuItem *smooth = [self add:NSLocalizedString(@"Smooth pointer movement", nil) action:@selector(toggleSmoothing:) key:@"" to:menu];
     smooth.state = _pointer.smoothMovement ? NSControlStateValueOn : NSControlStateValueOff;
     [menu addItem:NSMenuItem.separatorItem];
     [self add:NSLocalizedString(@"Quit TabRelay", nil) action:@selector(quit:) key:@"" to:menu];
     _item.menu = menu;
+}
+- (void)changePointerSource:(NSMenuItem *)sender {
+    if (_active) [self leave:YES];
+    _pointer.preferredSource = sender.tag;
+    [NSUserDefaults.standardUserDefaults setInteger:sender.tag forKey:@"PointerInputSource"];
+    for (NSMenuItem *choice in sender.menu.itemArray)
+        choice.state = choice == sender ? NSControlStateValueOn : NSControlStateValueOff;
+}
+- (void)updatePointerFeedback {
+    if (!_active || _pointer.preferredSource == PointerSourceSystem) return;
+    if (_pointer.activeSource == PointerSourceMouse) _deviceFeedback.stringValue = NSLocalizedString(@"Raw mouse input",nil);
+    else if (_pointer.activeSource == PointerSourceTrackpad) _deviceFeedback.stringValue = NSLocalizedString(@"Trackpad contact input",nil);
+    else if (_pointer.preferredSource == PointerSourceTrackpad) _deviceFeedback.stringValue = NSLocalizedString(@"Waiting for trackpad contact · Using system pointer",nil);
+    else _deviceFeedback.stringValue = NSLocalizedString(@"Raw mouse unavailable · Using system pointer",nil);
 }
 - (void)toggleSmoothing:(NSMenuItem *)sender {
     _pointer.smoothMovement = !_pointer.smoothMovement;
@@ -355,6 +378,8 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *context) 
         @"SmoothPointerMovement":@YES}];
     _link = [DeviceLink new]; _keyboard = [MappedKeyboard new]; _mappingEditor = [MappingEditor new]; _pointer = [PointerCapture new];
     _pointer.smoothMovement = [NSUserDefaults.standardUserDefaults boolForKey:@"SmoothPointerMovement"];
+    NSInteger source = [NSUserDefaults.standardUserDefaults integerForKey:@"PointerInputSource"];
+    if (source >= PointerSourceSystem && source <= PointerSourceMouse) _pointer.preferredSource = source;
     _gestureTapState = NSControlStateValueMixed;
     NSRunningApplication *current = NSRunningApplication.currentApplication;
     for (NSRunningApplication *other in [NSRunningApplication runningApplicationsWithBundleIdentifier:current.bundleIdentifier]) {
@@ -378,6 +403,7 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *context) 
         dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf refresh:nil]; });
         return YES;
     };
+    _pointer.sourceChanged = ^{ [weakSelf updatePointerFeedback]; };
     _pointer.tryMotion = ^BOOL(NSData *report){ App *app = weakSelf; return app && [app->_link tryPointerMotion:report]; };
     _link.motionWritable = ^{ App *app = weakSelf; if (app) [app->_pointer flushMotion]; };
     _gestures.sharingIsActive = ^BOOL {
@@ -391,7 +417,7 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *context) 
         NSUInteger session = app->_inputSession;
         // Return the system gesture event before doing synchronous Bluetooth I/O.
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (app->_inputSession != session || app->_gestures.hidden || !app->_gestures.sharingIsActive()) return;
+            if (app->_inputSession != session || app->_gestureTapState != NSControlStateValueOn || app->_gestures.hidden || !app->_gestures.sharingIsActive()) return;
             if ([app sendNavigation:upward]) app->_deviceFeedback.stringValue = upward
                 ? NSLocalizedString(@"Swipe up · Sent Recents shortcut",nil) : NSLocalizedString(@"Swipe down · Sent Home shortcut",nil);
         });
@@ -529,7 +555,7 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *context) 
     BOOL wasActive = _active, wasRequested = _requested;
     _active = NO; _requested = NO;
     [self updateMenuShortcuts];
-    [_gestures stopInterception]; _gestures.hidden = YES; [_pointer stop];
+    [_gestures stopInterception]; _gestures.onSingleFingerMove = nil; _gestures.hidden = YES; [_pointer stop];
     if (wasActive) { [_keyboard reset]; [_link sendReport:_keyboard.report]; [_capture orderOut:nil]; }
     if (wasRequested && _link.connecting) [_link cancelConnection];
     if (restore && wasActive && _previous && !_previous.isTerminated &&
@@ -564,8 +590,15 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *context) 
     if (!_active || !_capture.isKeyWindow || !NSApp.isActive || _pointer.active) return;
     if (_sharePointer.state == NSControlStateValueOn) {
         if ([_pointer startInWindow:_capture]) {
-            _gestures.hidden = ![_gestures startInterception];
-            if (_gestures.hidden) [self showGestureUnavailable];
+            BOOL trackpad = _pointer.preferredSource == PointerSourceTrackpad;
+            if (trackpad) {
+                __weak PointerCapture *pointer = _pointer;
+                _gestures.onSingleFingerMove = ^(double x, double y) { [pointer moveTrackpadByX:x y:y]; };
+            }
+            BOOL intercepting = [_gestures startInterception];
+            _gestures.hidden = !trackpad && !intercepting;
+            [self updatePointerFeedback];
+            if (!intercepting) [self showGestureUnavailable];
             else {
                 _gestureTapState = NSControlStateValueOn;
                 [self updateGestureAccessButton];

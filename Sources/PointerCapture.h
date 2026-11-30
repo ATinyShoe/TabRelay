@@ -1,9 +1,16 @@
 #import <Cocoa/Cocoa.h>
+typedef NS_ENUM(NSInteger, PointerSource) {
+    PointerSourceSystem, PointerSourceTrackpad, PointerSourceMouse
+};
 @interface PointerCapture : NSObject
 @property(nonatomic, readonly) BOOL active;
 @property(nonatomic) BOOL smoothMovement;
 @property(nonatomic, copy) void (^send)(NSData *report);
 @property(nonatomic, copy) BOOL (^tryMotion)(NSData *report);
+@property(nonatomic) PointerSource preferredSource;
+@property(nonatomic, readonly) PointerSource activeSource;
+@property(nonatomic, copy) void (^sourceChanged)(void);
+- (void)moveTrackpadByX:(double)x y:(double)y;
 - (void)flushMotion;
 - (BOOL)startInWindow:(NSWindow *)window;
 - (BOOL)consume:(NSEvent *)event;

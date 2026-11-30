@@ -1,6 +1,7 @@
 #import "PointerCapture.h"
 #import "Keyboard.h"
 #import <unistd.h>
+#import <GameController/GameController.h>
 
 // Send the first sample immediately. Merge very closely spaced samples, including
 // delivery bursts after AppKit was busy, before they reach the controller queue.
@@ -35,6 +36,9 @@ static CGEventRef earlyPointerMove(CGEventTapProxy proxy, CGEventType type, CGEv
     BOOL _flushingMotion;
     NSTimeInterval _lastSampleTime;
     BOOL _spreadSample;
+    GCMouse *_rawMouse;
+    id _mouseConnected, _mouseDisconnected;
+    NSUInteger _mouseGeneration;
 }
 - (BOOL)startInWindow:(NSWindow *)window {
     if (_active) return YES;
@@ -54,6 +58,8 @@ static CGEventRef earlyPointerMove(CGEventTapProxy proxy, CGEventType type, CGEv
     [NSCursor hide]; _active = YES;
     _window = window;
     _lastMoveStamp = 0; _nextMotionTime = 0; _lastSampleTime = 0; _spreadSample = NO;
+    _activeSource = PointerSourceSystem;
+    if (self.preferredSource == PointerSourceMouse) [self startRawMouse];
     // Listen only to moves routed to this process and only during foreground sharing.
     _moveTap = CGEventTapCreateForPid(getpid(), kCGHeadInsertEventTap, kCGEventTapOptionListenOnly,
         CGEventMaskBit(kCGEventMouseMoved), earlyPointerMove, (__bridge void *)self);
@@ -62,6 +68,91 @@ static CGEventRef earlyPointerMove(CGEventTapProxy proxy, CGEventType type, CGEv
         if (_moveSource) CFRunLoopAddSource(CFRunLoopGetMain(),_moveSource,kCFRunLoopCommonModes);
     }
     return YES;
+}
+// The raw and window paths share one ordered report writer. Choose one source of
+// movement per session so a physical sample cannot also arrive as an AppKit move.
+- (BOOL)hasPointerFocus {
+    return _active && _window.keyWindow && NSApp.active;
+}
+- (void)moveDirectByX:(double)x y:(double)y {
+    if (!self.hasPointerFocus || !(x || y) || !isfinite(x) || !isfinite(y)) return;
+    _spreadSample = NO;
+    _dx += x; _dy += y;
+    [self flushMotion];
+}
+- (void)moveTrackpadByX:(double)x y:(double)y {
+    if (self.preferredSource != PointerSourceTrackpad || !self.hasPointerFocus) return;
+    if (_activeSource != PointerSourceTrackpad) {
+        _activeSource = PointerSourceTrackpad;
+        _spreadSample = NO; _nextMotionTime = 0;
+        if (self.sourceChanged) self.sourceChanged();
+    }
+    [self moveDirectByX:x y:y];
+}
+- (void)setButton:(NSUInteger)button down:(BOOL)down {
+    uint8_t mask = 1 << button;
+    if (((_buttons & mask) != 0) == down) return;
+    [_motionTimer invalidate]; _motionTimer = nil; _nextMotionTime = 0;
+    _spreadSample = NO; _lastSampleTime = 0;
+    while ([self flushPending:YES spread:NO]) {}
+    if (!_active) return;
+    if (down) _buttons |= mask; else _buttons &= ~mask;
+    self.send(PointerReport(_buttons,0,0,0,0));
+}
+- (void)attachMouse:(GCMouse *)mouse {
+    GCMouseInput *input = mouse.mouseInput;
+    if (!input || _rawMouse || !_active || _buttons) return;
+    _rawMouse = mouse; _activeSource = PointerSourceMouse;
+    _spreadSample = NO; _nextMotionTime = 0;
+    NSUInteger generation = ++_mouseGeneration;
+    // Match the window button/scroll ordering and the IOBluetooth writer's thread.
+    mouse.handlerQueue = dispatch_get_main_queue();
+    __weak PointerCapture *weakSelf = self;
+    input.mouseMovedHandler = ^(GCMouseInput *sender, float x, float y) {
+        PointerCapture *capture = weakSelf;
+        if (capture && generation == capture->_mouseGeneration) [capture moveDirectByX:x y:-y];
+    };
+    NSArray *buttons = @[input.leftButton, input.rightButton ?: NSNull.null, input.middleButton ?: NSNull.null];
+    [buttons enumerateObjectsUsingBlock:^(id item, NSUInteger i, BOOL *stop) {
+        if (item == NSNull.null) return;
+        GCControllerButtonInput *button = item;
+        button.pressedChangedHandler = ^(GCControllerButtonInput *sender, float value, BOOL pressed) {
+            PointerCapture *capture = weakSelf;
+            if (capture && generation == capture->_mouseGeneration && capture.hasPointerFocus)
+                [capture setButton:i down:pressed];
+        };
+    }];
+    if (self.sourceChanged) self.sourceChanged();
+}
+- (void)detachMouse {
+    ++_mouseGeneration;
+    GCMouseInput *input = _rawMouse.mouseInput;
+    input.mouseMovedHandler = nil;
+    input.leftButton.pressedChangedHandler = nil;
+    input.rightButton.pressedChangedHandler = nil;
+    input.middleButton.pressedChangedHandler = nil;
+    _rawMouse = nil;
+    _activeSource = PointerSourceSystem;
+}
+- (GCMouse *)connectedMouse {
+    return GCMouse.current ?: GCMouse.mice.firstObject;
+}
+- (void)startRawMouse {
+    NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
+    __weak PointerCapture *weakSelf = self;
+    _mouseConnected = [nc addObserverForName:GCMouseDidConnectNotification object:nil queue:NSOperationQueue.mainQueue
+        usingBlock:^(NSNotification *note) { [weakSelf attachMouse:note.object]; }];
+    _mouseDisconnected = [nc addObserverForName:GCMouseDidDisconnectNotification object:nil queue:NSOperationQueue.mainQueue
+        usingBlock:^(NSNotification *note) {
+            PointerCapture *capture = weakSelf;
+            if (!capture || note.object != capture->_rawMouse) return;
+            [capture detachMouse];
+            for (NSUInteger i = 0; i < 3; i++) [capture setButton:i down:NO];
+            GCMouse *next = capture.connectedMouse;
+            if (next && next != note.object) [capture attachMouse:next];
+            if (!capture->_rawMouse && capture.sourceChanged) capture.sourceChanged();
+        }];
+    [self attachMouse:self.connectedMouse];
 }
 static int axisDelta(double value) { return (int)fmax(-127,fmin(127,trunc(value))); }
 - (BOOL)flushPending:(BOOL)synchronous spread:(BOOL)spread {
@@ -121,7 +212,7 @@ static int axisDelta(double value) { return (int)fmax(-127,fmin(127,trunc(value)
     if ([self largestPendingAxis] >= 1) [self scheduleMotionIn:motionInterval];
 }
 - (void)acceptMove:(NSEvent *)event early:(BOOL)early {
-    if (!_active || !event || (early && (!_window.keyWindow || !NSApp.active || _buttons))) return;
+    if (!_active || _activeSource != PointerSourceSystem || !event || (early && (!_window.keyWindow || !NSApp.active || _buttons))) return;
     // The process tap and AppKit can both deliver the same move. Whichever arrives first wins.
     // Event time comes from the same Quartz event on both paths.
     uint64_t stamp = event.CGEvent ? CGEventGetTimestamp(event.CGEvent) : 0;
@@ -153,13 +244,13 @@ static int axisDelta(double value) { return (int)fmax(-127,fmin(127,trunc(value)
         case NSEventTypeRightMouseDown: case NSEventTypeRightMouseUp:
         case NSEventTypeOtherMouseDown: case NSEventTypeOtherMouseUp: {
             if (e.buttonNumber < 0 || e.buttonNumber > 2) return YES;
-            [_motionTimer invalidate]; _motionTimer = nil; _nextMotionTime = 0;
-            _spreadSample = NO; _lastSampleTime = 0;
-            while ([self flushPending:YES spread:NO]) {} // Preserve motion before this button transition.
-            uint8_t mask = 1 << e.buttonNumber;
-            BOOL down = e.type == NSEventTypeLeftMouseDown || e.type == NSEventTypeRightMouseDown || e.type == NSEventTypeOtherMouseDown;
-            if (down) _buttons |= mask; else _buttons &= ~mask;
-            self.send(PointerReport(_buttons,0,0,0,0)); return YES;
+            if (_activeSource != PointerSourceMouse) {
+                BOOL down = e.type == NSEventTypeLeftMouseDown || e.type == NSEventTypeRightMouseDown || e.type == NSEventTypeOtherMouseDown;
+                [self setButton:e.buttonNumber down:down];
+                if (!down && !_buttons && self.preferredSource == PointerSourceMouse && !_rawMouse)
+                    [self attachMouse:self.connectedMouse];
+            }
+            return YES;
         }
         default: return NO;
     }
@@ -168,6 +259,10 @@ static int axisDelta(double value) { return (int)fmax(-127,fmin(127,trunc(value)
     [_motionTimer invalidate]; _motionTimer = nil;
     if (!_active) return;
     _active = NO; _window = nil;
+    if (_mouseConnected) [NSNotificationCenter.defaultCenter removeObserver:_mouseConnected];
+    if (_mouseDisconnected) [NSNotificationCenter.defaultCenter removeObserver:_mouseDisconnected];
+    _mouseConnected = _mouseDisconnected = nil;
+    [self detachMouse];
     if (_moveSource) {
         CFRunLoopRemoveSource(CFRunLoopGetMain(),_moveSource,kCFRunLoopCommonModes);
         CFRelease(_moveSource); _moveSource = NULL;

@@ -24,7 +24,8 @@ static CGEventRef interceptGesture(CGEventTapProxy proxy, CGEventType type, CGEv
 }
 
 @implementation GestureSurface {
-    NSPoint _origin;
+    NSPoint _origin, _lastFinger;
+    id _fingerID;
     BOOL _blocked, _trackingThree;
     NSSet *_identities;
     CFMachPortRef _tap;
@@ -64,6 +65,7 @@ static CGEventRef interceptGesture(CGEventTapProxy proxy, CGEventType type, CGEv
         CFRelease(_source); _source = NULL;
     }
     if (_tap) { CFRelease(_tap); _tap = NULL; }
+    _fingerID = nil;
     _dockTracking = NO; _dockFired = NO;
     _touchCancelledAfterFiring = _dockEnded = -1;
     [self resetTouches];
@@ -78,7 +80,7 @@ static CGEventRef interceptGesture(CGEventTapProxy proxy, CGEventType type, CGEv
         if (CGEventTapIsEnabled(_tap)) return;
     }
     [self stopInterception];
-    self.hidden = YES;
+    self.hidden = self.onSingleFingerMove == nil;
     if (self.onInterceptionLost) self.onInterceptionLost();
 }
 - (BOOL)consumeDockEvent:(CGEventRef)event {
@@ -116,8 +118,28 @@ static CGEventRef interceptGesture(CGEventTapProxy proxy, CGEventType type, CGEv
     }
     return YES;
 }
+- (void)sampleFinger:(NSSet<NSTouch *> *)contacts {
+    NSTouch *finger = nil;
+    for (NSTouch *touch in contacts) {
+        if (touch.resting) continue;
+        if (finger) { _fingerID = nil; return; }
+        finger = touch;
+    }
+    if (!finger || _dockTracking || _trackingThree || _blocked) { _fingerID = nil; return; }
+    NSPoint position = finger.normalizedPosition;
+    if ([_fingerID isEqual:finger.identity]) {
+        NSSize size = finger.deviceSize;
+        self.onSingleFingerMove((position.x - _lastFinger.x) * size.width,
+                                (_lastFinger.y - position.y) * size.height);
+    } else {
+        self.onSingleFingerMove(0, 0); // Claim this stroke without jumping from its starting position.
+    }
+    _lastFinger = position;
+    _fingerID = finger.identity;
+}
 - (void)sample:(NSEvent *)event {
     NSSet<NSTouch *> *contacts = [event touchesMatchingPhase:NSTouchPhaseTouching inView:self];
+    if (self.onSingleFingerMove) [self sampleFinger:contacts];
     if (!contacts.count) { [self resetTouches]; return; }
     if (contacts.count > 3) { _blocked = YES; return; }
     if (_blocked || contacts.count != 3) return;
@@ -149,6 +171,7 @@ static CGEventRef interceptGesture(CGEventTapProxy proxy, CGEventType type, CGEv
     [self sample:event];
 }
 - (void)touchesCancelledWithEvent:(NSEvent *)event {
+    _fingerID = nil;
     if (_touchFired) _touchCancelledAfterFiring = event.timestamp;
     [self resetTouches];
     _blocked = [event touchesMatchingPhase:NSTouchPhaseTouching inView:self].count != 0;

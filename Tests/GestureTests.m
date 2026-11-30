@@ -4,8 +4,10 @@
 @interface Contact : NSObject
 @property NSInteger identityNumber;
 @property NSPoint normalizedPosition;
+@property(getter=isResting) BOOL resting;
 @end
 @implementation Contact
+- (NSSize)deviceSize { return NSMakeSize(400,200); }
 - (id)identity { return @(_identityNumber); }
 @end
 
@@ -74,6 +76,31 @@ int main(void) {
         [view touchesMovedWithEvent:contacts(3,0,.04)];
         [view touchesCancelledWithEvent:contacts(0,0,0)];
         verify(([directions isEqual:@[@YES,@NO]]),@"three fingers up/down once, ignores other gestures and cancellation");
+        GestureSurface *pad = [[GestureSurface alloc] initWithFrame:NSZeroRect];
+        __block NSPoint total = NSZeroPoint;
+        __block NSUInteger steps = 0;
+        pad.onSingleFingerMove = ^(double x, double y) {
+            total.x += x; total.y += y;
+            if (x || y) steps++;
+        };
+        [pad touchesBeganWithEvent:contacts(1,0,0)];
+        [pad touchesMovedWithEvent:contacts(1,.125,.25)];
+        verify(steps==1 && fabs(total.x-50)<.001 && fabs(total.y+50)<.001, @"finger travel uses physical axes");
+        [pad touchesMovedWithEvent:contacts(2,0,0)];
+        [pad touchesEndedWithEvent:contacts(1,.4,.2)];
+        [pad touchesCancelledWithEvent:contacts(0,0,0)];
+        [pad touchesBeganWithEvent:contacts(1,-.1,-.1)];
+        verify(steps==1, @"finger replacement, second finger and lift never jump");
+        TouchEvent *thumb = (id)contacts(2,0,0);
+        for (Contact *c in thumb.points) if (c.identityNumber==1) c.resting=YES;
+        [pad touchesEndedWithEvent:contacts(0,0,0)]; [pad touchesBeganWithEvent:(id)thumb];
+        for (Contact *c in thumb.points) if (c.identityNumber==0) c.normalizedPosition=NSMakePoint(.3,.55);
+        [pad touchesMovedWithEvent:(id)thumb];
+        verify(steps==2 && fabs(total.x-90)<.001 && fabs(total.y+60)<.001, @"resting thumb does not stop movement");
+        [pad touchesBeganWithEvent:contacts(3,0,0)];
+        [pad touchesMovedWithEvent:contacts(3,0,.2)];
+        verify(steps==2, @"swipes never emit single-finger movement");
+        puts("PASS: direct trackpad displacement, lift, thumb rejection and multi-finger transitions");
         puts("PASS: three-finger up/down, single fire, two/four-finger exclusion, horizontal and cancelled gestures");
         [directions removeAllObjects];
         verify(!dock(view,30,23,1,1,0,0), @"horizontal swipe passes");

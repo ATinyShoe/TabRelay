@@ -105,3 +105,11 @@
 "Choose a key with ⌘, ⌃ or ⌥. ⌘Q and ⌘W are unavailable as global switches." = "Choose a key with ⌘, ⌃ or ⌥. ⌘Q and ⌘W are unavailable as global switches.";
 "System default" = "System default";
 "Smooth pointer movement" = "Smooth pointer movement";
+"Pointer input" = "Pointer input";
+"System pointer" = "System pointer";
+"Trackpad contacts" = "Trackpad contacts";
+"Raw mouse" = "Raw mouse";
+"Raw mouse input" = "Raw mouse input";
+"Trackpad contact input" = "Trackpad contact input";
+"Raw mouse unavailable · Using system pointer" = "Raw mouse unavailable · Using system pointer";
+"Waiting for trackpad contact · Using system pointer" = "Waiting for trackpad contact · Using system pointer";

@@ -1,9 +1,30 @@
 #import "../Sources/PointerCapture.h"
+#import <GameController/GameController.h>
 
+@interface PointerCapture (MouseTest)
+- (void)startRawMouse;
+@end
+@interface MouseButtonStub : NSObject
+@property(copy) GCControllerButtonValueChangedHandler pressedChangedHandler;
+@end
+@implementation MouseButtonStub
+@end
+@interface MouseStub : NSObject
+@property(copy) GCMouseMoved mouseMovedHandler;
+@property(strong) MouseButtonStub *leftButton;
+@property(strong) dispatch_queue_t handlerQueue;
+@end
+@implementation MouseStub
+- (id)mouseInput { return self; }
+- (id)rightButton { return nil; }
+- (id)middleButton { return nil; }
+@end
 @interface TimedPointer : PointerCapture
 @property NSTimeInterval now;
 @end
 @implementation TimedPointer
+- (GCMouse *)connectedMouse { return nil; }
+- (BOOL)hasPointerFocus { return self.active; }
 - (NSTimeInterval)motionTime { return self.now; }
 @end
 
@@ -87,6 +108,39 @@ int main(void) {
         [smooth consume:[NSEvent eventWithCGEvent:press]]; CFRelease(press);
         check(reports.count == 7 && ((const int8_t *)reports[5].bytes)[1] == 3 &&
               ((const int8_t *)reports[6].bytes)[0] == 1, @"click uses the exact target position");
+        TimedPointer *direct = [TimedPointer new]; direct.now = 3; direct.smoothMovement = YES;
+        direct.preferredSource = PointerSourceTrackpad;
+        [direct setValue:@YES forKey:@"active"];
+        [reports removeAllObjects];
+        direct.tryMotion = ^BOOL(NSData *d){ [reports addObject:d]; return YES; };
+        direct.send = ^(NSData *d){ [reports addObject:d]; };
+        [direct moveTrackpadByX:0 y:0]; // Anchor.
+        [direct moveTrackpadByX:12 y:4]; direct.now += .008;
+        [direct consume:move(3008000000,12,4)];
+        [direct moveTrackpadByX:12 y:4];
+        check(reports.count==2 && ((const int8_t *)reports.lastObject.bytes)[1]==12,
+              @"contact input cannot be doubled or delayed by smoothing");
+        [direct setValue:@(PointerSourceSystem) forKey:@"activeSource"];
+        direct.preferredSource = PointerSourceMouse;
+        [direct startRawMouse];
+        MouseStub *mouse = [MouseStub new]; mouse.leftButton = [MouseButtonStub new];
+        [NSNotificationCenter.defaultCenter postNotificationName:GCMouseDidConnectNotification object:mouse];
+        check(direct.activeSource==PointerSourceMouse && mouse.mouseMovedHandler, @"raw mouse connects");
+        direct.now += .010; [reports removeAllObjects];
+        GCMouseMoved stale = mouse.mouseMovedHandler;
+        stale((id)mouse,12,4);
+        [direct consume:move(3018000000,12,-4)];
+        mouse.leftButton.pressedChangedHandler((id)mouse.leftButton,1,YES);
+        direct.now += .008; stale((id)mouse,9,-3);
+        check(reports.count==3 && ((const int8_t *)reports[0].bytes)[2]==-4 &&
+              ((const int8_t *)reports[2].bytes)[0]==1, @"raw drag has ordered buttons and one copy of motion");
+        [NSNotificationCenter.defaultCenter postNotificationName:GCMouseDidDisconnectNotification object:mouse];
+        stale((id)mouse,10,10);
+        check(direct.activeSource==PointerSourceSystem && reports.count==4 && ((const uint8_t *)reports[3].bytes)[0]==0,
+              @"unplug releases held button and ignores a stale callback");
+        direct.now += .008; [direct consume:move(3034000000,2,0)];
+        check(reports.count==5, @"window fallback resumes after unplug");
+        puts("PASS: alternate input sources, no duplicate motion, raw drag, unplug and fallback");
         puts("PASS: paced pointer, immediate start, exact stop, radio backpressure and click position");
     }
 }
