@@ -1,0 +1,2 @@
+"NSBluetoothAlwaysUsageDescription" = "向你选择的已配对设备发送键盘和指针操作。";
+"NSBluetoothPeripheralUsageDescription" = "通过蓝牙向已配对设备转发输入。";

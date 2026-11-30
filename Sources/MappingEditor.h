@@ -1,0 +1,9 @@
+#import <Cocoa/Cocoa.h>
+#import "KeyMapping.h"
+@class Shortcut;
+
+@interface MappingEditor : NSObject
+@property(nonatomic,readonly) NSArray<KeyMapping *> *rules;
+- (void)showForWindow:(NSWindow *)parent shortcut:(Shortcut *)shortcut;
+- (void)close;
+@end

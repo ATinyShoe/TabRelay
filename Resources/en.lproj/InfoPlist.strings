@@ -1,0 +1,2 @@
+"NSBluetoothAlwaysUsageDescription" = "Send keyboard and pointer input to the paired device you choose.";
+"NSBluetoothPeripheralUsageDescription" = "Forward input to your paired device over Bluetooth.";
