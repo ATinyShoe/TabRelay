@@ -14,7 +14,7 @@ TabRelay is a tool for the Mac: it lends your Mac’s keyboard, trackpad, and mo
 
 ## Install
 
-Open the disk image, drag **TabRelay.app** into **Applications**, and open it from there. This release candidate is ad-hoc signed and has not been notarized by Apple.
+Open the disk image, drag **TabRelay.app** into **Applications**, and open it from there. This build is ad-hoc signed and has not been notarized by Apple.
 
 ## Connect from a Mac
 
