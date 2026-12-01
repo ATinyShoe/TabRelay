@@ -23,7 +23,7 @@ jobs:
           trap 'hdiutil detach "$mountpoint"' EXIT
           test "$(readlink "$mountpoint/Applications")" = /Applications
           test -x "$mountpoint/TabRelay.app/Contents/MacOS/TabRelay"
-          lipo -verify_arch arm64 x86_64 "$mountpoint/TabRelay.app/Contents/MacOS/TabRelay"
+          lipo "$mountpoint/TabRelay.app/Contents/MacOS/TabRelay" -verify_arch arm64 x86_64
           codesign --verify --all-architectures --deep --strict "$mountpoint/TabRelay.app"
       - uses: actions/upload-artifact@v4
         with:

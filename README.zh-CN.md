@@ -6,7 +6,7 @@
 
 用 Mac 的键盘、触控板和鼠标，通过蓝牙直接操控手机或平板。按一次快捷键，把输入切到移动设备，再按一次，回到电脑。TabRelay 是 [KeyPad](https://toolbunch.com/) 的免费替代工具。手机或平板只要支持蓝牙键盘和鼠标，配对后就能用，无需安装应用。
 
-**[下载 Mac 版（DMG）](https://github.com/ATinyShoe/TabRelay/releases/download/v0.9.0-rc.5/TabRelay.dmg)** · macOS 13 或更高版本 · 支持 Apple 芯片和 Intel
+**[下载 Mac 版（DMG）](https://github.com/ATinyShoe/TabRelay/releases/download/v0.9.0-rc.6/TabRelay.dmg)** · macOS 13 或更高版本 · 支持 Apple 芯片和 Intel
 
 打开磁盘映像，把 **TabRelay.app** 拖进 **应用程序**，再从那里启动。此候选版使用临时签名，尚未经过 Apple 公证。
 
