@@ -24,7 +24,7 @@ jobs:
           test "$(readlink "$mountpoint/Applications")" = /Applications
           test -x "$mountpoint/TabRelay.app/Contents/MacOS/TabRelay"
           lipo "$mountpoint/TabRelay.app/Contents/MacOS/TabRelay" -verify_arch arm64 x86_64
-          codesign --verify --all-architectures --deep --strict "$mountpoint/TabRelay.app"
+          codesign --verify --all-architectures --deep --strict --verbose=3 "$mountpoint/TabRelay.app"
       - uses: actions/upload-artifact@v4
         with:
           name: disk-image

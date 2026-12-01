@@ -20,8 +20,8 @@ codesign --force --sign "${TABRELAY_SIGN_IDENTITY:--}" --timestamp=none "$bundle
 codesign --verify --all-architectures --deep --strict "$bundle"
 if [[ "${1:-}" == "--dmg" ]]; then
   ln -s /Applications "$stage/image/Applications"
-  hdiutil makehybrid -hfs -hfs-volume-name TabRelay -o "$stage/layout.dmg" "$stage/image"
-  hdiutil convert "$stage/layout.dmg" -format UDZO -o "$stage/TabRelay.dmg"
+  hdiutil create -volname TabRelay -fs HFS+ -format UDZO \
+    -srcfolder "$stage/image" "$stage/TabRelay.dmg"
   hdiutil verify "$stage/TabRelay.dmg"
   mkdir -p build/release
   mv -f "$stage/TabRelay.dmg" build/release/TabRelay.dmg
