@@ -1,4 +1,4 @@
-#import "../Sources/GestureSurface.h"
+#import "../App/Sources/GestureSurface.h"
 #import <math.h>
 
 @interface Contact : NSObject

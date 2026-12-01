@@ -8,8 +8,8 @@
 <key>CFBundleExecutable</key><string>TabRelay</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIdentifier</key><string>local.tools.HonorPadKeyboard</string>
-<key>CFBundleVersion</key><string>13</string>
-<key>CFBundleShortVersionString</key><string>0.9</string>
+<key>CFBundleVersion</key><string>14</string>
+<key>CFBundleShortVersionString</key><string>0.9.0</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSBluetoothAlwaysUsageDescription</key><string>Send keyboard and pointer input to the paired device you choose.</string>
 <key>NSBluetoothPeripheralUsageDescription</key><string>Forward input to your paired device over Bluetooth.</string>

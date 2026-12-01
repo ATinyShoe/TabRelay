@@ -1,0 +1,53 @@
+name: macOS
+on:
+  pull_request:
+  push:
+    branches: [master]
+    tags: ['v[0-9]*']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test input and Bluetooth reports
+        run: sh Tests/run.sh
+      - name: Build universal disk image
+        run: ./build.command --dmg
+      - name: Verify the app inside the disk image
+        run: |
+          mountpoint=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -mountpoint "$mountpoint" build/release/TabRelay.dmg
+          trap 'hdiutil detach "$mountpoint"' EXIT
+          test "$(readlink "$mountpoint/Applications")" = /Applications
+          test -x "$mountpoint/TabRelay.app/Contents/MacOS/TabRelay"
+          lipo -verify_arch arm64 x86_64 "$mountpoint/TabRelay.app/Contents/MacOS/TabRelay"
+          codesign --verify --all-architectures --deep --strict "$mountpoint/TabRelay.app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: disk-image
+          path: build/release/TabRelay.dmg
+          if-no-files-found: error
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: disk-image
+      - name: Publish the disk image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          flags=()
+          if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" TabRelay.dmg --verify-tag "${flags[@]}" \
+            --title "TabRelay $TAG for macOS" \
+            --notes "Download TabRelay.dmg, open it, and drag TabRelay into Applications. Requires macOS 13 or later on Apple silicon or Intel. This build is ad-hoc signed and has not been notarized by Apple."

@@ -1,4 +1,4 @@
-#import "../Sources/KeyMapping.h"
+#import "../App/Sources/KeyMapping.h"
 #import <Carbon/Carbon.h>
 static void check(BOOL ok, NSString *name) { if (!ok) { NSLog(@"FAIL: %@",name); exit(1); } }
 static KeyMapping *rule(int key, int mods, int target, int output) {

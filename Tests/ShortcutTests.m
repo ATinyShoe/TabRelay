@@ -1,4 +1,4 @@
-#import "../Sources/Shortcut.h"
+#import "../App/Sources/Shortcut.h"
 
 static void expect(BOOL value, NSString *name) {
     if (!value) { fprintf(stderr, "FAIL: %s\n", name.UTF8String); exit(1); }

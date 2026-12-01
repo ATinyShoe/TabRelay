@@ -4,16 +4,15 @@
 
 [简体中文](README.zh-CN.md)
 
-Use your computer’s keyboard, trackpad, and mouse to control a phone or tablet over Bluetooth. Press one shortcut to switch to the device and press it again to return. TabRelay is a free alternative to [KeyPad](https://toolbunch.com/). The receiving device just needs Bluetooth keyboard and mouse support.
+Use your Mac’s keyboard, trackpad, and mouse to control a phone or tablet over Bluetooth. Press one shortcut to switch to the device and press it again to return. TabRelay is a free alternative to [KeyPad](https://toolbunch.com/). The receiving device just needs Bluetooth keyboard and mouse support.
 
-| Download | Computer | Default shortcut |
-| --- | --- | --- |
-| [macOS release candidate](https://github.com/ATinyShoe/TabRelay/releases/tag/v0.9.0-rc.4) | macOS 13+, Apple silicon or Intel | Command + Option + P |
-| [Windows hardware preview](https://github.com/ATinyShoe/TabRelay/releases/tag/v0.1.0-win-preview.1) | Windows 10 version 2004+ or Windows 11, x64, with a Bluetooth LE peripheral-capable adapter | Ctrl + Alt + P |
+**[Download for Mac (.dmg)](https://github.com/ATinyShoe/TabRelay/releases/download/v0.9.0-rc.5/TabRelay.dmg)** · macOS 13 or later · Apple silicon and Intel
+
+Open the disk image, drag **TabRelay.app** into **Applications**, and open it from there. This release candidate is ad-hoc signed and has not been notarized by Apple.
 
 ## Connect from a Mac
 
-1. Unzip the download, open **TabRelay.app**, and click **Pair device**. Select your Mac in the phone or tablet’s Bluetooth settings and confirm the pairing code on both screens.
+1. In TabRelay, click **Pair device**. Select your Mac in the phone or tablet’s Bluetooth settings and confirm the pairing code on both screens.
 2. In TabRelay, click **Refresh** and select the device. Enable **Share trackpad** if you also want to move the pointer, click, drag, and scroll.
 3. Press **⌘⌥P** to start sharing. Press it again to return to your Mac. To choose a different shortcut, click the current shortcut in **Connection settings**.
 
@@ -27,12 +26,6 @@ Use your computer’s keyboard, trackpad, and mouse to control a phone or tablet
 
 In **Connection settings**, open **Pointer input** before sharing. Choose **Trackpad contacts** for one-finger movement or **Raw mouse** for an external mouse. **System pointer** restores the original behavior. The two alternate modes send measured deltas without splitting a sample for smoothing. If a raw mouse is unavailable, the app uses the system pointer. Each mode uses the same Bluetooth connection.
 
-## Connect from Windows
-
-Unzip the preview, open **TabRelay.exe**, and click **Start Bluetooth**. Pair the PC from the phone or tablet. When the device appears in TabRelay, select it and click **Share input**. Press **Ctrl + Alt + P** to switch back. Switching away from the sharing window also returns control to the PC.
-
-The preview forwards keys, pointer movement, clicks, and scrolling. The build and input report tests run on Windows. Pairing and pointer responsiveness still need testing on physical devices. [Windows setup and build instructions](windows/README.md)
-
 ## Build from source
 
 On macOS, install Xcode Command Line Tools and run the following from the repository root.
@@ -42,3 +35,5 @@ sh Tests/run.sh
 zsh build.command
 open build/TabRelay.app
 ```
+
+Use `./build.command --dmg` to create the disk image at `build/release/TabRelay.dmg`.

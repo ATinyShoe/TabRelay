@@ -1,4 +1,4 @@
-#import "../Sources/PointerCapture.h"
+#import "../App/Sources/PointerCapture.h"
 #import <GameController/GameController.h>
 
 @interface PointerCapture (MouseTest)

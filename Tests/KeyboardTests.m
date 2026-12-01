@@ -1,6 +1,6 @@
 #import <IOBluetooth/IOBluetooth.h>
-#import "../Sources/Keyboard.h"
-#import "../Sources/DeviceLink.h"
+#import "../App/Sources/Keyboard.h"
+#import "../App/Sources/DeviceLink.h"
 
 // These tests run locally without connecting to a device.
 static void check(BOOL ok, NSString *message) {

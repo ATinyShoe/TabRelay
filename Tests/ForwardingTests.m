@@ -1,6 +1,6 @@
 // Exercise the same foreground event monitor that receives real Command-key equivalents.
 #define main TabRelayAppMain
-#import "../Sources/main.m"
+#import "../App/Sources/main.m"
 #undef main
 
 @interface TestForegroundWindow : NSObject

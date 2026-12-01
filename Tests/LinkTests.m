@@ -1,5 +1,5 @@
-#import "../Sources/DeviceLink.h"
-#import "../Sources/Keyboard.h"
+#import "../App/Sources/DeviceLink.h"
+#import "../App/Sources/Keyboard.h"
 
 // Exercise the actual HIDP handlers without radio hardware.
 @interface DeviceLink (TestCallbacks)
