@@ -6,7 +6,7 @@
 
 [简体中文](README.zh-CN.md)
 
-TabRelay is a tool for the Mac: it lends your Mac’s keyboard, trackpad, and mouse to your phone or tablet over Bluetooth. Press one shortcut to switch over, and press it again to come back. The receiving device only needs Bluetooth keyboard and mouse support.
+TabRelay is a tool for the Mac: it lends your Mac’s keyboard, trackpad, and mouse to your phone or tablet over Bluetooth. Press one shortcut to switch over, and press it again to come back.
 
 > **macOS only, for now.** If enough people use it and ask for it, a Windows version is on the table.
 
@@ -19,40 +19,18 @@ Open the disk image, drag **TabRelay.app** into **Applications**, and open it fr
 ## Connect from a Mac
 
 1. In TabRelay, click **Pair device**. Select your Mac in the phone or tablet’s Bluetooth settings and confirm the pairing code on both screens.
-2. In TabRelay, click **Refresh** and select the device. Enable **Share mouse**, **Share trackpad**, or both if you also want to move the pointer, click, drag, and scroll.
-3. Press **⌘⌥P** to start sharing. Press it again to return to your Mac. To choose a different shortcut, click the current shortcut in **Connection settings**.
+2. In TabRelay, click **Refresh** and select the device.
+3. Press **⌘⌥P** to start sharing. Press it again to return to your Mac.
 
-<img src="screenshots/connection-settings.png" width="460" alt="TabRelay’s Connection page: the target device is connected and the switch shortcut is set to ⌃⌘K">
+**Map Command to Ctrl** is on by default, so **⌘C** and friends still work on the device. Everything else is in **Key mappings…** and **Trackpad → Gestures**.
 
-**Map Command to Ctrl** lets you keep using shortcuts such as **⌘A** for Select All and **⌘C** for Copy in apps that use Ctrl shortcuts. While sharing, **⌘M** sends Meta+H to open the tablet’s Home screen. Open **Key mappings…** to change individual combinations; rules you add there take precedence over the presets. In **Trackpad → Gestures**, choose a single or double two-finger tap for Back, or turn the gesture off. Middle-click Back has its own switch. Three-finger navigation is off by default. Enable it to swipe up for Recents or down for Home in the sharing window. If Mission Control or App Exposé uses the same swipe, choose four fingers for that system gesture in Trackpad settings.
+<p align="center"><img src="screenshots/connection-settings.png" width="400" alt="The Connection page: target device, switch shortcut, and current input"> <img src="screenshots/keyboard-settings.png" width="400" alt="The Keyboard page: default key mappings"></p>
 
-<img src="screenshots/keyboard-settings.png" width="460" alt="The Keyboard page: ⌘ sends Ctrl, Esc goes back, and ⌘M opens the Home screen">
+<p align="center"><img src="screenshots/mouse-settings.png" width="400" alt="The Mouse page: raw movement, report interval, and pointer options"> <img src="screenshots/trackpad-settings.png" width="400" alt="The Trackpad page: sensitivity and the two-finger Back gesture"></p>
 
-## macOS pointer preview
+## How it works
 
-In **Connection settings**, **Mouse** and **Trackpad** each have a movement source option. Turning the option off uses system pointer events for that device. All three options share the same Bluetooth connection. The sharing window shows the active source.
-
-| Input | Movement source | When to use it |
-| --- | --- | --- |
-| Raw mouse | Relative X/Y movement from the external mouse, with separate normal and fast report intervals | A mouse connected to the Mac via a 2.4 GHz receiver or USB. Falls back to system events when raw movement is unavailable |
-| Trackpad contacts | Single-finger travel across the trackpad, scaled by the selected sensitivity | Using the Mac trackpad with independent sensitivity |
-| System pointer | Pointer movement events supplied by macOS | Switching between mouse and trackpad, or comparing how system and raw movement feel |
-
-<img src="screenshots/mouse-settings.png" width="460" alt="The Mouse page: raw movement, report interval, smooth pointer movement, and 8-bit compatibility">
-
-<img src="screenshots/trackpad-settings.png" width="460" alt="The Trackpad page: contact-based movement, sensitivity, and the two-finger Back gesture">
-
-## Project layout
-
-| Directory | Contents |
-| --- | --- |
-| `app/ui/` | HTML, CSS, and JavaScript for the settings window |
-| `app/macos/` | App entry point and bundle metadata. `bluetooth/` handles the connection and HID reports, `input/` handles keyboard and pointer input, and `settings/` hosts the settings UI and mapping editor. |
-| `app/macos/locales/` | English and Simplified Chinese strings |
-| `Tests/` | Native tests and test runner |
-| `app/assets/` | Application icons (ICNS and PNG) |
-| `screenshots/` | README images |
-| `build/` | Compiled Mac app |
+<img src="screenshots/how-it-works.jpg" width="860" alt="Mouse movement is read on the Mac, encoded as an HID report, and sent to the tablet over Bluetooth">
 
 ## Build from source
 
