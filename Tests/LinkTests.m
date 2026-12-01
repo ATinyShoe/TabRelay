@@ -1,5 +1,6 @@
 #import "bluetooth/DeviceLink.h"
 #import "bluetooth/Keyboard.h"
+#import "AppLanguage.h"
 
 // Exercise the actual HIDP handlers without radio hardware.
 @interface DeviceLink (TestCallbacks)
@@ -138,6 +139,8 @@ int main(void) {
         expect([link valueForKey:@"control"] == tablet.pendingChannel, @"baseband completion starts the new control channel");
         [[link valueForKey:@"timeout"] fire];
         expect(tablet.resets == 1 && !link.connecting, @"give up after a single baseband recovery");
+        expect([link.status isEqualToString:AppText(@"The device is paired without a keyboard service. Unpair it on the device, then pair again from TabRelay.")],
+               @"a host that never opens HID is told to pair again");
         tablet.connected = NO;
         [link connect];
         [link cancelConnection];

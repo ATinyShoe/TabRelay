@@ -28,7 +28,7 @@ static id child(IOBluetoothSDPDataElement *element, NSUInteger index) {
     BluetoothL2CAPPSM _openingPSM;
     NSTimer *_timeout;
     IOBluetoothUserNotification *_resetListener;
-    BOOL _canRecoverStaleConnection, _waitingForBaseband;
+    BOOL _canRecoverStaleConnection, _waitingForBaseband, _recoveredOnce;
     NSData *_lastReport, *_motionPackets[MotionSlots];
     uintptr_t _motionSequence, _motionTokens[MotionSlots];
     BOOL _submittingMotion, _waitingForQueue;
@@ -93,7 +93,7 @@ static id child(IOBluetoothSDPDataElement *element, NSUInteger index) {
 }
 - (void)selectTarget:(IOBluetoothDevice *)device {
     if ([_target.addressString isEqual:device.addressString]) return;
-    [self disconnect]; _target = device;
+    [self disconnect]; _target = device; _recoveredOnce = NO;
     if (device) {
         NSString *name = device.nameOrAddress;
         [self noteText:^{ return [NSString stringWithFormat:AppText(@"%@ selected. Ready to connect."),name]; }];
@@ -128,18 +128,25 @@ static id child(IOBluetoothSDPDataElement *element, NSUInteger index) {
 - (void)armTimeout {
     [_timeout invalidate];
     _timeout = [NSTimer scheduledTimerWithTimeInterval:_canRecoverStaleConnection ? 5 : 18 repeats:NO block:^(NSTimer *timer) {
-        if (self->_canRecoverStaleConnection && self->_target.isPaired && self->_target.isConnected &&
-            !self->_controlOpen && !self->_interruptOpen) {
+        // The host is here but never opened the HID channels. Recover a stale ACL once; after
+        // that the only explanation left is an SDP cache without our keyboard service.
+        BOOL waiting = self->_target.isPaired && self->_target.isConnected && !self->_controlOpen && !self->_interruptOpen;
+        if (self->_canRecoverStaleConnection && !self->_recoveredOnce && waiting) {
             [self recoverStaleConnection];
             return;
         }
         NSString *transport = self->_target.isConnected ? @"Bluetooth is connected" : @"Bluetooth is disconnected";
         NSString *missing = self->_controlOpen ? @"input channel" : @"control channel";
         [self disconnect];
+        if (waiting) {
+            [self note:@"The device is paired without a keyboard service. Unpair it on the device, then pair again from TabRelay."];
+            return;
+        }
         [self noteText:^{ return [NSString stringWithFormat:AppText(@"%@. The keyboard %@ is unavailable. Select your Mac in the device’s Bluetooth settings and try again."),AppText(transport),AppText(missing)]; }];
     }];
 }
 - (void)recoverStaleConnection {
+    _recoveredOnce = YES;
     [self disconnect];
     // A previously connected ACL can outlive this process's HID callbacks. Reconnect only
     // this peer, once per user request, and wait for macOS to report the old ACL down.
@@ -204,7 +211,15 @@ static id child(IOBluetoothSDPDataElement *element, NSUInteger index) {
     if (err || !channel) {
         // An incoming connection can win while the outgoing request is inside IOBluetooth.
         if (current && (psm == ControlPSM ? _controlOpen : _interruptOpen)) return;
-        [self disconnect]; [self noteFailure:@"The device declined the HID connection" code:err]; return;
+        BOOL idle = !_controlOpen && !_interruptOpen;
+        [self disconnect];
+        if (_target.isPaired && _target.isConnected && idle) {
+            // A connected host that refuses our dial has to dial us instead, which it only does
+            // when its SDP cache lists the keyboard service.
+            [self note:@"The device is paired without a keyboard service. Unpair it on the device, then pair again from TabRelay."];
+            return;
+        }
+        [self noteFailure:@"The device declined the HID connection" code:err]; return;
     }
     if (current && !sameChannel(current, channel)) {
         [channel setDelegate:nil]; [channel closeChannel]; return;
@@ -253,7 +268,7 @@ static id child(IOBluetoothSDPDataElement *element, NSUInteger index) {
 - (void)updateChannels {
     _canRecoverStaleConnection = NO;
     if (self.ready) {
-        _waitingForBaseband = NO;
+        _waitingForBaseband = NO; _recoveredOnce = NO;
         [_resetListener unregister]; _resetListener = nil;
         [_timeout invalidate]; _timeout = nil;
         NSString *name = _target.nameOrAddress;
