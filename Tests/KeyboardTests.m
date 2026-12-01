@@ -1,6 +1,6 @@
 #import <IOBluetooth/IOBluetooth.h>
-#import "../App/Sources/Keyboard.h"
-#import "../App/Sources/DeviceLink.h"
+#import "bluetooth/Keyboard.h"
+#import "bluetooth/DeviceLink.h"
 
 // These tests run locally without connecting to a device.
 static void check(BOOL ok, NSString *message) {
@@ -30,7 +30,7 @@ int main(int argc, const char **argv) {
         [k reset]; [k setKey:500 pressed:YES];
         check(matches(k.report,(uint8_t[8]){0}), @"release all and ignore unknown keys");
 
-        NSDictionary *dict = KeyboardServiceDictionary();
+        NSDictionary *dict = KeyboardServiceDictionary(NO);
         // withServiceDictionary: expects decoded attributes, whereas the publish API takes plist keys.
         NSMutableDictionary *attributes = [NSMutableDictionary dictionary];
         for (NSString *key in dict) {

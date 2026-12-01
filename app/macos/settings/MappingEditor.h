@@ -1,5 +1,5 @@
 #import <Cocoa/Cocoa.h>
-#import "KeyMapping.h"
+#import "input/KeyMapping.h"
 @class Shortcut;
 
 @interface MappingEditor : NSObject

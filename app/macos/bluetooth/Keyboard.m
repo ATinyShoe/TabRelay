@@ -50,6 +50,13 @@ NSData *PointerReport(uint8_t buttons, int dx, int dy, int wheel, int pan) {
     const int8_t bytes[] = {(int8_t)(buttons & 7), axis(dx), axis(dy), axis(wheel), axis(pan)};
     return [NSData dataWithBytes:bytes length:sizeof(bytes)];
 }
+NSData *WidePointerReport(uint8_t buttons, int dx, int dy, int wheel, int pan) {
+    uint16_t x = (uint16_t)MAX(INT16_MIN, MIN(INT16_MAX, dx));
+    uint16_t y = (uint16_t)MAX(INT16_MIN, MIN(INT16_MAX, dy));
+    const uint8_t bytes[] = {buttons & 7, (uint8_t)x, (uint8_t)(x >> 8), (uint8_t)y, (uint8_t)(y >> 8),
+                             (uint8_t)axis(wheel), (uint8_t)axis(pan)};
+    return [NSData dataWithBytes:bytes length:sizeof(bytes)];
+}
 static NSDictionary *unsignedElement(unsigned value, unsigned width) {
     return @{@"DataElementType": @1, @"DataElementSize": @(width), @"DataElementValue": @(value)};
 }
@@ -63,11 +70,17 @@ static NSData *uuid16(uint16_t value) {
 static NSArray *protocols(uint16_t psm) {
     return @[@[uuid16(0x0100), unsignedElement(psm, 2)], @[uuid16(0x0011)]];
 }
-NSDictionary *KeyboardServiceDictionary(void) {
+NSDictionary *KeyboardServiceDictionary(BOOL legacyMouse) {
     static const uint8_t descriptor[] = {
 #include "HidReportMap.inc"
     };
-    NSData *map = [NSData dataWithBytes:descriptor length:sizeof(descriptor)];
+    static const uint8_t legacyDescriptor[] = {
+#define TABRELAY_LEGACY_MOUSE
+#include "HidReportMap.inc"
+#undef TABRELAY_LEGACY_MOUSE
+    };
+    NSData *map = legacyMouse ? [NSData dataWithBytes:legacyDescriptor length:sizeof(legacyDescriptor)] :
+                                [NSData dataWithBytes:descriptor length:sizeof(descriptor)];
     // The descriptor is an SDP text string containing *binary* HID descriptor bytes.
     NSDictionary *binaryString = @{@"DataElementType": @4, @"DataElementValue": map};
     return @{

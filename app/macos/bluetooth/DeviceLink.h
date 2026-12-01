@@ -6,6 +6,8 @@
 @property(nonatomic, readonly) BOOL channelsOpen;
 @property(nonatomic, readonly) BOOL published;
 @property(nonatomic, readonly) BOOL connecting;
+@property(nonatomic) BOOL legacyMouseReports;
+@property(nonatomic, readonly) BOOL wideMouseReports;
 @property(nonatomic, readonly, copy) NSString *status;
 @property(nonatomic, readonly, strong) IOBluetoothDevice *target;
 - (BOOL)publish;

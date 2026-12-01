@@ -1,5 +1,6 @@
+#import "AppLanguage.h"
 #import "MappingEditor.h"
-#import "Shortcut.h"
+#import "input/Shortcut.h"
 
 static NSTextField *caption(NSView *view, NSString *text, NSRect frame, NSFont *font) {
     NSTextField *field = [NSTextField wrappingLabelWithString:text];
@@ -35,9 +36,9 @@ static UInt32 carbonMask(uint8_t mods) {
     return self;
 }
 - (NSArray *)controlsForTarget:(BOOL)target inView:(NSView *)view atY:(CGFloat)y {
-    caption(view,target ? NSLocalizedString(@"Device output", nil) : NSLocalizedString(@"Mac input", nil),NSMakeRect(22,y+2,80,24),[NSFont systemFontOfSize:13 weight:NSFontWeightSemibold]);
+    caption(view,target ? AppText(@"Device output") : AppText(@"Mac input"),NSMakeRect(22,y+2,80,24),[NSFont systemFontOfSize:13 weight:NSFontWeightSemibold]);
     NSPopUpButton *keys = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(110,y,139,30) pullsDown:NO];
-    [keys setAccessibilityLabel:target ? NSLocalizedString(@"Device output key", nil) : NSLocalizedString(@"Mac input key", nil)];
+    [keys setAccessibilityLabel:target ? AppText(@"Device output key") : AppText(@"Mac input key")];
     for (NSNumber *code in MappingKeyCodes()) {
         if (!target && code.integerValue == kVK_Escape) continue;
         [keys addItemWithTitle:MappingKeyLabel(code.integerValue)]; keys.lastItem.tag = code.integerValue;
@@ -49,36 +50,36 @@ static UInt32 carbonMask(uint8_t mods) {
     for (NSUInteger i=0; i<titles.count; i++) {
         NSButton *check = [NSButton checkboxWithTitle:titles[i] target:nil action:nil];
         check.frame = NSMakeRect(265+70*i,y+2,71,25);
-        [check setAccessibilityLabel:[NSString stringWithFormat:@"%@ %@",target ? NSLocalizedString(@"Device", nil) : @"Mac",titles[i]]];
+        [check setAccessibilityLabel:[NSString stringWithFormat:@"%@ %@",target ? AppText(@"Device") : @"Mac",titles[i]]];
         [view addSubview:check]; [buttons addObject:check];
     }
     return buttons;
 }
 - (void)build {
     _sheet = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,564,415) styleMask:NSWindowStyleMaskTitled
-        backing:NSBackingStoreBuffered defer:NO]; _sheet.releasedWhenClosed = NO; _sheet.title = NSLocalizedString(@"Key mappings", nil);
+        backing:NSBackingStoreBuffered defer:NO]; _sheet.releasedWhenClosed = NO; _sheet.title = AppText(@"Key mappings");
     NSView *view = _sheet.contentView;
-    caption(view,NSLocalizedString(@"Key mappings", nil),NSMakeRect(22,370,490,30),[NSFont systemFontOfSize:21 weight:NSFontWeightSemibold]);
-    caption(view,NSLocalizedString(@"Rules apply on the device. Use ⌘Esc for Android Back.", nil),NSMakeRect(23,342,510,22),
+    caption(view,AppText(@"Key mappings"),NSMakeRect(22,370,490,30),[NSFont systemFontOfSize:21 weight:NSFontWeightSemibold]);
+    caption(view,AppText(@"Custom rules take precedence over keyboard presets."),NSMakeRect(23,342,510,22),
         [NSFont systemFontOfSize:13]).textColor = NSColor.secondaryLabelColor;
     NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(22,220,520,117)];
     scroll.borderType = NSBezelBorder; scroll.hasVerticalScroller = YES;
     _table = [[NSTableView alloc] initWithFrame:scroll.bounds];
     _table.usesAlternatingRowBackgroundColors = YES; _table.rowHeight = 22;
     _table.allowsEmptySelection = YES; _table.allowsColumnReordering = NO;
-    for (NSString *title in @[NSLocalizedString(@"Mac input", nil),NSLocalizedString(@"Device output", nil)]) {
+    for (NSString *title in @[AppText(@"Mac input"),AppText(@"Device output")]) {
         NSTableColumn *col = [[NSTableColumn alloc] initWithIdentifier:title];
         col.title = title; col.width = 242; col.editable = NO; [_table addTableColumn:col];
     }
     _table.dataSource = (id<NSTableViewDataSource>)self; _table.delegate = (id<NSTableViewDelegate>)self;
     scroll.documentView = _table; [view addSubview:scroll];
-    actionButton(view,NSLocalizedString(@"New rule", nil),NSMakeRect(19,183,98,31),self,@selector(newRule:));
-    _remove = actionButton(view,NSLocalizedString(@"Delete", nil),NSMakeRect(117,183,98,31),self,@selector(removeRule:));
+    actionButton(view,AppText(@"New rule"),NSMakeRect(19,183,98,31),self,@selector(newRule:));
+    _remove = actionButton(view,AppText(@"Delete"),NSMakeRect(117,183,98,31),self,@selector(removeRule:));
     _sourceMods = [self controlsForTarget:NO inView:view atY:140];
     _targetMods = [self controlsForTarget:YES inView:view atY:100];
     _hint = caption(view,@"",NSMakeRect(23,53,515,39),[NSFont systemFontOfSize:12]);
-    _save = actionButton(view,NSLocalizedString(@"Add rule", nil),NSMakeRect(335,14,103,33),self,@selector(saveRule:)); _save.bezelColor = NSColor.systemIndigoColor;
-    actionButton(view,NSLocalizedString(@"Done", nil),NSMakeRect(444,14,101,33),self,@selector(close));
+    _save = actionButton(view,AppText(@"Add rule"),NSMakeRect(335,14,103,33),self,@selector(saveRule:)); _save.bezelColor = NSColor.systemIndigoColor;
+    actionButton(view,AppText(@"Done"),NSMakeRect(444,14,101,33),self,@selector(close));
 }
 - (void)showForWindow:(NSWindow *)parent shortcut:(Shortcut *)shortcut {
     if (!_sheet) [self build]; if (_sheet.sheetParent) return;
@@ -89,7 +90,7 @@ static UInt32 carbonMask(uint8_t mods) {
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView { return _rules.count; }
 - (id)tableView:(NSTableView *)view objectValueForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
     KeyMapping *rule = _rules[row];
-    BOOL target = [column.identifier isEqual:NSLocalizedString(@"Device output", nil)];
+    BOOL target = [column.identifier isEqual:AppText(@"Device output")];
     return MappingChordLabel(target ? rule.target : rule.source,target ? rule.targetMods : rule.sourceMods,target);
 }
 - (void)tableViewSelectionDidChange:(NSNotification *)note { [self displaySelection]; }
@@ -103,9 +104,9 @@ static UInt32 carbonMask(uint8_t mods) {
         _targetMods[i].state = ((rule ? rule.targetMods : 1) & (1 << i)) != 0;
     }
     _remove.enabled = rule != nil;
-    _save.title = rule ? NSLocalizedString(@"Save changes", nil) : NSLocalizedString(@"Add rule", nil);
+    _save.title = rule ? AppText(@"Save changes") : AppText(@"Add rule");
     _hint.textColor = NSColor.secondaryLabelColor;
-    _hint.stringValue = rule ? NSLocalizedString(@"Edit the selected rule, then click Save changes.", nil) : NSLocalizedString(@"Choose the keys and modifiers, then click Add rule.", nil);
+    _hint.stringValue = rule ? AppText(@"Edit the selected rule, then click Save changes.") : AppText(@"Choose the keys and modifiers, then click Add rule.");
 }
 - (void)newRule:(id)sender { [_table deselectAll:nil]; [self displaySelection]; }
 - (uint8_t)maskFor:(NSArray<NSButton *> *)controls {
@@ -123,21 +124,21 @@ static UInt32 carbonMask(uint8_t mods) {
     NSInteger key = _sourceKey.selectedTag, row = _table.selectedRow;
     uint8_t mods = [self maskFor:_sourceMods];
     if (key == _shortcut.code && carbonMask(mods) == _shortcut.modifiers) {
-        [self error:NSLocalizedString(@"This combination switches input targets. Choose another input.", nil)]; return;
+        [self error:AppText(@"This combination switches input targets. Choose another input.")]; return;
     }
     KeyMapping *rule = [KeyMapping fromSettings:@{@"source":@(key),@"sourceMods":@(mods),
         @"target":@(_targetKey.selectedTag),@"targetMods":@([self maskFor:_targetMods])}];
-    if (!rule) { [self error:NSLocalizedString(@"Choose a supported input and output key.", nil)]; return; }
+    if (!rule) { [self error:AppText(@"Choose a supported input and output key.")]; return; }
     for (NSInteger i = 0; i < (NSInteger)_rules.count; i++) {
         KeyMapping *other = _rules[i];
         if (i != row && other.source == key && other.sourceMods == mods) {
-            [self error:NSLocalizedString(@"A rule already uses this input. Select it to make changes.", nil)]; return;
+            [self error:AppText(@"A rule already uses this input. Select it to make changes.")]; return;
         }
     }
     NSMutableArray *rules = [_rules mutableCopy];
     if (row < 0) { row = rules.count; [rules addObject:rule]; } else rules[row] = rule;
     [self persist:rules]; [_table selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
-    [_table scrollRowToVisible:row]; [self displaySelection]; _hint.stringValue = NSLocalizedString(@"Rule saved. It applies the next time you switch to the device.", nil);
+    [_table scrollRowToVisible:row]; [self displaySelection]; _hint.stringValue = AppText(@"Rule saved. It applies the next time you switch to the device.");
 }
 - (void)removeRule:(id)sender {
     NSInteger row = _table.selectedRow; if (row < 0) return;

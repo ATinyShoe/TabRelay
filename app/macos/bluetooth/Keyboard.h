@@ -7,6 +7,7 @@
 - (void)reset;
 - (NSData *)report;
 @end
-NSDictionary *KeyboardServiceDictionary(void);
+NSDictionary *KeyboardServiceDictionary(BOOL legacyMouse);
 uint8_t DeviceModifiers(uint8_t physical, BOOL commandAsControl);
 NSData *PointerReport(uint8_t buttons, int dx, int dy, int wheel, int pan);
+NSData *WidePointerReport(uint8_t buttons, int dx, int dy, int wheel, int pan);

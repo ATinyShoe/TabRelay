@@ -1,8 +1,9 @@
-#import "../App/Sources/GestureSurface.h"
+#import "input/GestureSurface.h"
 #import <math.h>
 
 @interface Contact : NSObject
 @property NSInteger identityNumber;
+@property(nonatomic,strong) id device;
 @property NSPoint normalizedPosition;
 @property(getter=isResting) BOOL resting;
 @end
@@ -16,7 +17,7 @@
 @property NSTimeInterval timestamp;
 @end
 @implementation TouchEvent
-- (NSSet *)touchesMatchingPhase:(NSTouchPhase)phase inView:(NSView *)view { return self.points; }
+- (NSSet *)touchesMatchingPhase:(NSTouchPhase)phase inView:(NSView *)view { return phase == NSTouchPhaseTouching ? self.points : [NSSet set]; }
 @end
 
 static NSEvent *contacts(unsigned count, double dx, double dy) {
@@ -30,26 +31,25 @@ static NSEvent *contacts(unsigned count, double dx, double dy) {
 }
 static void verify(BOOL ok, NSString *name) { if (!ok) { NSLog(@"FAIL: %@",name); exit(1); } }
 
-@interface GestureSurface (TestEvents)
-- (BOOL)consumeDockEvent:(CGEventRef)event;
+static NSEvent *timedContacts(unsigned count, double x, NSTimeInterval time, NSString *device) {
+    TouchEvent *event = (id)contacts(count,x,0);
+    event.timestamp = time;
+    for (Contact *c in event.points) c.device = device;
+    return (NSEvent *)event;
+}
+static void twoFingerTap(GestureSurface *view, NSTimeInterval time, double x, NSString *device) {
+    [view touchesBeganWithEvent:timedContacts(2,x,time,device)];
+    [view touchesEndedWithEvent:timedContacts(0,x,time+0.03,device)];
+}
+
+@interface SecondaryClick : NSObject
+@property NSEventType type;
+@property NSEventSubtype subtype;
+@property NSTimeInterval timestamp;
+@end
+@implementation SecondaryClick
 @end
 
-// Field 132 uses HID phase values (1 begin, 2 change, 4 end, 8 cancel).
-// These events go directly to the recognizer and never enter the system event stream.
-static BOOL dock(GestureSurface *view, int type, int subtype, int axis, int phase,
-                 double progress, double velocity) {
-    CGEventRef event = CGEventCreate(NULL);
-    CGEventSetType(event, (CGEventType)type);
-    CGEventSetTimestamp(event, 10000000000ULL);
-    CGEventSetIntegerValueField(event, 110, subtype);
-    CGEventSetIntegerValueField(event, 123, axis);
-    CGEventSetIntegerValueField(event, 132, phase);
-    CGEventSetDoubleValueField(event, 124, progress);
-    CGEventSetDoubleValueField(event, 130, velocity);
-    BOOL consumed = [view consumeDockEvent:event];
-    CFRelease(event);
-    return consumed;
-}
 int main(void) {
     @autoreleasepool {
         GestureSurface *view = [[GestureSurface alloc] initWithFrame:NSMakeRect(0,0,300,200)];
@@ -59,7 +59,7 @@ int main(void) {
             NSUInteger before = directions.count;
             [view touchesBeganWithEvent:contacts(3,0,0)];
             [view touchesMovedWithEvent:contacts(3,.01,up.boolValue ? .20 : -.20)];
-            verify(directions.count == before+1, @"fires before finger lift");
+            verify(directions.count == before, @"wait for successful completion before navigation");
             [view touchesMovedWithEvent:contacts(3,0,.28)];
             [view touchesEndedWithEvent:contacts(2,0,0)];
             [view touchesEndedWithEvent:contacts(0,0,0)];
@@ -79,6 +79,8 @@ int main(void) {
         GestureSurface *pad = [[GestureSurface alloc] initWithFrame:NSZeroRect];
         __block NSPoint total = NSZeroPoint;
         __block NSUInteger steps = 0;
+        __block NSUInteger ends = 0;
+        pad.onSingleFingerEnd = ^(NSTimeInterval timestamp) { ends++; };
         pad.onSingleFingerMove = ^(double x, double y) {
             total.x += x; total.y += y;
             if (x || y) steps++;
@@ -87,62 +89,106 @@ int main(void) {
         [pad touchesMovedWithEvent:contacts(1,.125,.25)];
         verify(steps==1 && fabs(total.x-50)<.001 && fabs(total.y+50)<.001, @"finger travel uses physical axes");
         [pad touchesMovedWithEvent:contacts(2,0,0)];
+        verify(ends == 1, @"second active finger ends direct pointer input");
         [pad touchesEndedWithEvent:contacts(1,.4,.2)];
         [pad touchesCancelledWithEvent:contacts(0,0,0)];
+        verify(ends == 1, @"remaining finger cannot start a second stroke during the tap");
         [pad touchesBeganWithEvent:contacts(1,-.1,-.1)];
         verify(steps==1, @"finger replacement, second finger and lift never jump");
         TouchEvent *thumb = (id)contacts(2,0,0);
         for (Contact *c in thumb.points) if (c.identityNumber==1) c.resting=YES;
         [pad touchesEndedWithEvent:contacts(0,0,0)]; [pad touchesBeganWithEvent:(id)thumb];
+        verify(ends == 2, @"lifting a single finger releases pointer input");
         for (Contact *c in thumb.points) if (c.identityNumber==0) c.normalizedPosition=NSMakePoint(.3,.55);
         [pad touchesMovedWithEvent:(id)thumb];
         verify(steps==2 && fabs(total.x-90)<.001 && fabs(total.y+60)<.001, @"resting thumb does not stop movement");
+        thumb.points = [thumb.points filteredSetUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(Contact *c, NSDictionary *bindings) {
+            return c.resting;
+        }]];
+        [pad touchesEndedWithEvent:(id)thumb];
+        verify(ends == 3, @"a resting thumb alone does not claim pointer input");
         [pad touchesBeganWithEvent:contacts(3,0,0)];
         [pad touchesMovedWithEvent:contacts(3,0,.2)];
         verify(steps==2, @"swipes never emit single-finger movement");
         puts("PASS: direct trackpad displacement, lift, thumb rejection and multi-finger transitions");
         puts("PASS: three-finger up/down, single fire, two/four-finger exclusion, horizontal and cancelled gestures");
         [directions removeAllObjects];
-        verify(!dock(view,30,23,1,1,0,0), @"horizontal swipe passes");
-        verify(!dock(view,30,23,3,1,0,0), @"pinch passes");
-        verify(!dock(view,30,11,2,1,0,0), @"unrelated event passes");
-        verify(!dock(view,30,23,2,2,.3,0), @"leave pre-session gesture alone");
-        // AppKit fires first, then cancels its touches as the system classifies the swipe.
         [view touchesBeganWithEvent:contacts(3,0,0)];
         [view touchesMovedWithEvent:contacts(3,0,.2)];
+        [view touchesCancelledWithEvent:contacts(1,0,0)];
+        [view touchesEndedWithEvent:contacts(0,0,0)];
+        verify(!directions.count, @"system cancellation discards even a threshold-crossing swipe");
+        __block NSUInteger backs = 0;
+        view.onTwoFingerTap = ^{ backs++; };
+        [view touchesBeganWithEvent:contacts(2,0,0)];
+        SecondaryClick *click = [SecondaryClick new];
+        click.timestamp = 10; click.type = NSEventTypeRightMouseDown; click.subtype = NSEventSubtypeTouch;
+        verify([view consumeSecondaryClick:(id)click], @"suppress tap-generated secondary down before lift");
+        [view touchesEndedWithEvent:contacts(1,0,0)];
+        [view touchesEndedWithEvent:contacts(0,0,0)];
+        click.type = NSEventTypeRightMouseUp;
+        verify([view consumeSecondaryClick:(id)click] && backs == 1, @"balanced secondary release and one Back");
+        [view touchesBeganWithEvent:contacts(1,0,0)];
+        [view touchesBeganWithEvent:contacts(2,0,0)];
+        [view touchesEndedWithEvent:contacts(0,0,0)];
+        click.type = NSEventTypeRightMouseDown;
+        verify([view consumeSecondaryClick:(id)click] && backs == 2, @"system click after lift is also deduplicated");
+        click.subtype = NSEventSubtypeMouseEvent;
+        verify(![view consumeSecondaryClick:(id)click], @"external mouse right clicks are independent");
+        [view touchesBeganWithEvent:contacts(2,0,0)];
+        [view touchesMovedWithEvent:contacts(2,.1,0)];
+        [view touchesEndedWithEvent:contacts(0,0,0)];
+        [view touchesBeganWithEvent:contacts(2,0,0)]; [view noteScroll];
+        [view touchesEndedWithEvent:contacts(0,0,0)];
+        [view touchesBeganWithEvent:contacts(2,0,0)];
+        TouchEvent *late = (id)contacts(0,0,0); late.timestamp += .5;
+        [view touchesEndedWithEvent:(id)late];
+        [view touchesBeganWithEvent:contacts(2,0,0)];
+        [view touchesMovedWithEvent:contacts(3,0,0)];
+        [view touchesEndedWithEvent:contacts(0,0,0)];
+        [view touchesBeganWithEvent:contacts(2,0,0)];
         [view touchesCancelledWithEvent:contacts(0,0,0)];
-        verify(dock(view,30,23,2,1,0,0), @"suppress Dock begin");
-        verify(dock(view,29,0,0,0,0,0), @"suppress paired marker");
-        verify(!dock(view,29,11,0,0,0,0), @"preserve non-marker gesture");
-        verify(dock(view,30,23,2,2,.3,0), @"suppress Dock change");
-        verify(dock(view,30,23,2,4,.4,0), @"suppress Dock end");
-        verify(!dock(view,29,0,0,0,0,0), @"unpaired marker passes");
-        // Dock takes over first; raw or repeated updates must not fire a second action.
-        dock(view,30,23,2,1,0,0);
-        [view touchesBeganWithEvent:contacts(3,0,0)];
-        [view touchesMovedWithEvent:contacts(3,0,-.21)];
-        dock(view,30,23,2,2,-.12,0);
-        dock(view,30,23,2,2,-.22,0);
-        dock(view,30,23,2,4,-.25,0);
-        dock(view,30,23,2,1,0,0);
-        dock(view,30,23,2,4,0,5);
-        dock(view,30,23,2,1,0,0);
-        dock(view,30,23,2,8,0,0);
-        verify(([directions isEqual:@[@YES,@NO,@YES]]), @"handoff, both directions, flick and cancellation");
-        dock(view,30,23,2,1,0,0);
-        [view stopInterception];
-        verify(!dock(view,30,23,2,4,-.2,0), @"release unfinished swipe");
-        [directions removeAllObjects];
-        verify(dock(view,29,23,2,1,0,0), @"classified vertical begin in companion stream");
-        verify(dock(view,30,23,2,2,.2,0), @"vertical change fires once");
-        verify(dock(view,29,23,2,1,0,0), @"duplicate begin stays captured");
-        verify(dock(view,30,23,0,2,.25,0), @"continuation can omit axis");
-        verify(dock(view,30,23,0,4,0,0), @"axis-free end releases capture");
-        verify(!view.trackingThree && !dock(view,29,0,0,0,0,0), @"no marker interception after release");
-        verify(dock(view,30,23,2,1,0,0) && dock(view,30,23,0,4,0,-3),
-               @"axis-free downward flick on end");
-        verify(([directions isEqual:@[@YES,@NO]]), @"one navigation action per vertical swipe");
-        verify(![view startInterception], @"idle surface never installs a tap");
-        puts("PASS: session swipe filtering, single delivery across AppKit/Dock, up/down and release");
+        verify(backs == 2, @"scroll, movement, hold, third finger and cancellation never trigger Back");
+        [view reset]; view.requiresDoubleTap = YES; backs = 0;
+        NSTimeInterval step = MIN(0.12,NSEvent.doubleClickInterval*0.8);
+        twoFingerTap(view,20,0,@"pad A");
+        verify(backs == 0,@"first tap waits for the second");
+        click.subtype = NSEventSubtypeTouch; click.timestamp = 20.04;
+        verify([view consumeSecondaryClick:(id)click], @"first half does not open a context menu");
+        click.type = NSEventTypeRightMouseUp; [view consumeSecondaryClick:(id)click];
+        twoFingerTap(view,20+step,.008,@"pad A");
+        verify(backs == 1,@"two taps within time and distance return once");
+        twoFingerTap(view,20+2*step,0,@"pad A");
+        verify(backs == 1,@"third tap starts a new pair");
+        [view reset];
+        twoFingerTap(view,30,0,@"pad A"); twoFingerTap(view,31+NSEvent.doubleClickInterval,0,@"pad A");
+        [view reset];
+        twoFingerTap(view,40,0,@"pad A"); twoFingerTap(view,40+step,.2,@"pad A");
+        [view reset];
+        twoFingerTap(view,50,0,@"pad A"); twoFingerTap(view,50+step,0,@"pad B");
+        [view reset];
+        twoFingerTap(view,60,0,@"pad A"); [view noteScroll]; twoFingerTap(view,60+step,0,@"pad A");
+        [view reset];
+        twoFingerTap(view,70,0,@"pad A"); [view touchesCancelledWithEvent:contacts(0,0,0)];
+        twoFingerTap(view,70+step,0,@"pad A");
+        [view reset];
+        twoFingerTap(view,80,0,@"pad A"); [view reset]; twoFingerTap(view,80+step,0,@"pad A");
+        verify(backs == 1,@"slow, distant, cross-device, scrolled, cancelled and cross-session taps do not pair");
+        [view reset];
+        [view touchesBeganWithEvent:timedContacts(2,0,90,@"pad A")];
+        for (int i=0; i<2; i++) {
+            click.timestamp = 90.02+i*step; click.type = NSEventTypeRightMouseDown;
+            verify([view consumeSecondaryClick:(id)click],@"consume two-finger press");
+            click.type = NSEventTypeRightMouseUp;
+            verify([view consumeSecondaryClick:(id)click],@"consume matching release");
+        }
+        [view touchesEndedWithEvent:timedContacts(0,0,90.04+step,@"pad A")];
+        twoFingerTap(view,90.04+2*step,0,@"pad A");
+        verify(backs == 2,@"two physical presses with fingers resting send one Back and lift never repeats it");
+        puts("PASS: two-finger double-tap and physical double-click, position, timing, scroll and session boundaries");
+        view.onTwoFingerTap = nil;
+        [view touchesBeganWithEvent:contacts(2,0,0)]; [view touchesEndedWithEvent:contacts(0,0,0)];
+        verify(backs == 2, @"disabled tap leaves ordinary clicks intact");
+        puts("PASS: native two-finger taps, secondary-click deduplication, scroll, holds and system cancellation");
     }
 }

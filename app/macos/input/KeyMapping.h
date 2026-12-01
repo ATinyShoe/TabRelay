@@ -1,5 +1,5 @@
 #import <Foundation/Foundation.h>
-#import "Keyboard.h"
+#import "bluetooth/Keyboard.h"
 
 // Modifier bits use the order Ctrl, Shift, Option/Alt, Command/Meta.
 NSArray<NSNumber *> *MappingKeyCodes(void);
@@ -13,13 +13,8 @@ NSString *MappingChordLabel(NSInteger code, uint8_t modifiers, BOOL target);
 + (instancetype)fromSettings:(id)value;
 @end
 
-typedef NS_ENUM(NSInteger, DeviceLanguageShortcut) {
-    DeviceLanguageUnchanged, DeviceLanguageControlSpace, DeviceLanguageShiftSpace, DeviceLanguageShift
-};
-
 @interface MappedKeyboard : Keyboard
 @property(nonatomic,copy) NSArray<KeyMapping *> *rules;
 @property(nonatomic) uint8_t physicalModifiers;
-@property(nonatomic) BOOL commandAsControl, escapeAsBack;
-@property(nonatomic) DeviceLanguageShortcut languageShortcut;
+@property(nonatomic) BOOL commandAsControl, escapeAsBack, commandMAsHome;
 @end

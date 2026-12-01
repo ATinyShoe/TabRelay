@@ -1,4 +1,4 @@
-#import "../App/Sources/PointerCapture.h"
+#import "input/PointerCapture.h"
 #import <GameController/GameController.h>
 
 @interface PointerCapture (MouseTest)
@@ -19,11 +19,23 @@
 - (id)rightButton { return nil; }
 - (id)middleButton { return nil; }
 @end
+@interface ScrollSample : NSObject
+@property BOOL hasPreciseScrollingDeltas;
+@property NSEventPhase phase, momentumPhase;
+@property CGFloat scrollingDeltaX, scrollingDeltaY;
+@end
+@implementation ScrollSample
+- (NSEventType)type { return NSEventTypeScrollWheel; }
+@end
 @interface TimedPointer : PointerCapture
 @property NSTimeInterval now;
 @end
 @implementation TimedPointer
-- (GCMouse *)connectedMouse { return nil; }
+- (instancetype)init {
+    if ((self = [super init])) self.usesWideMouseReports = ^BOOL{ return NO; };
+    return self;
+}
+- (NSArray<GCMouse *> *)connectedMice { return @[]; }
 - (BOOL)hasPointerFocus { return self.active; }
 - (NSTimeInterval)motionTime { return self.now; }
 @end
@@ -34,6 +46,16 @@ static NSEvent *move(CGEventTimestamp stamp, int dx, int dy) {
     CGEventSetTimestamp(cg,stamp);
     CGEventSetIntegerValueField(cg,kCGMouseEventDeltaX,dx);
     CGEventSetIntegerValueField(cg,kCGMouseEventDeltaY,dy);
+    NSEvent *event = [NSEvent eventWithCGEvent:cg]; CFRelease(cg); return event;
+}
+static NSEvent *touchMove(CGEventTimestamp stamp, int dx, int dy) {
+    CGEventRef cg = CGEventCreateCopy(move(stamp,dx,dy).CGEvent);
+    CGEventSetIntegerValueField(cg,kCGMouseEventSubtype,NSEventSubtypeTouch);
+    NSEvent *event = [NSEvent eventWithCGEvent:cg]; CFRelease(cg); return event;
+}
+static NSEvent *clickEvent(CGEventType type, CGMouseButton button, BOOL touch) {
+    CGEventRef cg = CGEventCreateMouseEvent(NULL,type,CGPointZero,button);
+    if (touch) CGEventSetIntegerValueField(cg,kCGMouseEventSubtype,NSEventSubtypeTouch);
     NSEvent *event = [NSEvent eventWithCGEvent:cg]; CFRelease(cg); return event;
 }
 int main(void) {
@@ -109,38 +131,301 @@ int main(void) {
         check(reports.count == 7 && ((const int8_t *)reports[5].bytes)[1] == 3 &&
               ((const int8_t *)reports[6].bytes)[0] == 1, @"click uses the exact target position");
         TimedPointer *direct = [TimedPointer new]; direct.now = 3; direct.smoothMovement = YES;
-        direct.preferredSource = PointerSourceTrackpad;
+        direct.trackpadContacts = YES;
         [direct setValue:@YES forKey:@"active"];
         [reports removeAllObjects];
         direct.tryMotion = ^BOOL(NSData *d){ [reports addObject:d]; return YES; };
         direct.send = ^(NSData *d){ [reports addObject:d]; };
         [direct moveTrackpadByX:0 y:0]; // Anchor.
         [direct moveTrackpadByX:12 y:4]; direct.now += .008;
-        [direct consume:move(3008000000,12,4)];
+        [direct consume:touchMove(3008000000,12,4)];
         [direct moveTrackpadByX:12 y:4];
-        check(reports.count==2 && ((const int8_t *)reports.lastObject.bytes)[1]==12,
-              @"contact input cannot be doubled or delayed by smoothing");
-        [direct setValue:@(PointerSourceSystem) forKey:@"activeSource"];
-        direct.preferredSource = PointerSourceMouse;
+        check(reports.count==2 && ((const int8_t *)reports.lastObject.bytes)[1]==24,
+              @"default 2x contact sensitivity scales each sample exactly once");
+        [direct endTrackpadContactAtTime:3.010];
+        [direct consume:touchMove(3009000000,12,4)];
+        check(direct.activeSource == PointerSourceSystem && reports.count == 2,
+              @"late system copy of the last touch is ignored after lift");
+        direct.now += .008;
+        [direct consume:move(3016000000,10,0)];
+        check(reports.count == 3 && ((const int8_t *)reports.lastObject.bytes)[1] == 10,
+              @"first external mouse movement after lift is forwarded in full");
+        CGEventRef drag = CGEventCreateMouseEvent(NULL,kCGEventLeftMouseDragged,CGPointZero,kCGMouseButtonLeft);
+        CGEventSetTimestamp(drag,0);
+        CGEventSetIntegerValueField(drag,kCGMouseEventDeltaX,7);
+        direct.now += .008;
+        [direct consume:[NSEvent eventWithCGEvent:drag]]; CFRelease(drag);
+        check(reports.count == 4 && ((const int8_t *)reports.lastObject.bytes)[1] == 7,
+              @"an untimestamped mouse drag also resumes after lift");
+        [direct moveTrackpadByX:0 y:0];
+        [direct consume:touchMove(3032000000,10,0)];
+        check(reports.count == 4 && direct.activeSource == PointerSourceTrackpad,
+              @"a new contact claims only its own stroke");
+        [direct endTrackpadContactAtTime:3.033];
+        direct.rawMouseMovement = YES;
         [direct startRawMouse];
+        MouseStub *silent = [MouseStub new]; silent.leftButton = [MouseButtonStub new];
+        [NSNotificationCenter.defaultCenter postNotificationName:GCMouseDidConnectNotification object:silent];
+        direct.now += .050; [reports removeAllObjects];
+        [direct consume:move(3100000000,6,0)];
+        direct.now += .009; [(NSTimer *)[direct valueForKey:@"mouseProbeTimer"] fire];
+        check(direct.activeSource == PointerSourceSystem && reports.count == 1 &&
+              ((const int8_t *)reports[0].bytes)[1] == 6, @"silent mouse interface cannot swallow system motion");
+        direct.now += .050; [reports removeAllObjects];
+        [direct consume:move(3110000000,12,0)];
+        check(reports.count == 1 && ![direct valueForKey:@"mouseProbeTimer"] &&
+              ((const int8_t *)reports[0].bytes)[1] == 12, @"confirmed system fallback resumes immediately after idle");
+        direct.now += .012;
+        [direct consume:move(3122000000,12,0)];
+        check(reports.count == 2 && ((const int8_t *)reports[1].bytes)[1] == 12 &&
+              ![direct valueForKey:@"motionTimer"], @"mouse fallback sends the entire movement without a smoothing tail");
+        // A silent interface starts producing raw events after the system already sent this move.
+        silent.mouseMovedHandler((id)silent,12,0);
+        check(reports.count == 2 && direct.activeSource == PointerSourceSystem, @"late raw duplicate is suppressed");
+        direct.now += .004;
+        [direct consume:move(3126000000,7,0)];
+        silent.mouseMovedHandler((id)silent,7,0);
+        check(reports.count == 3 && ((const int8_t *)reports[2].bytes)[1] == 7 &&
+              direct.activeSource == PointerSourceMouse, @"next raw event takes over the held system copy exactly once");
+        [NSNotificationCenter.defaultCenter postNotificationName:GCMouseDidDisconnectNotification object:silent];
+        [NSNotificationCenter.defaultCenter postNotificationName:GCMouseDidConnectNotification object:silent];
         MouseStub *mouse = [MouseStub new]; mouse.leftButton = [MouseButtonStub new];
         [NSNotificationCenter.defaultCenter postNotificationName:GCMouseDidConnectNotification object:mouse];
-        check(direct.activeSource==PointerSourceMouse && mouse.mouseMovedHandler, @"raw mouse connects");
-        direct.now += .010; [reports removeAllObjects];
+        check(direct.activeSource==PointerSourceSystem && mouse.mouseMovedHandler, @"a second mouse is observed before it moves");
+        direct.now += .050; [reports removeAllObjects];
+        [direct consume:move(3150000000,4,0)];
         GCMouseMoved stale = mouse.mouseMovedHandler;
+        stale((id)mouse,4,0);
+        check(direct.activeSource == PointerSourceMouse && reports.count == 1 &&
+              ((const int8_t *)reports[0].bytes)[1] == 4 && ![direct valueForKey:@"mouseProbeTimer"],
+              @"the moving mouse claims input and cancels the duplicate window sample");
+        [NSNotificationCenter.defaultCenter postNotificationName:GCMouseDidDisconnectNotification object:silent];
+        check(direct.activeSource == PointerSourceMouse, @"disconnecting an idle interface preserves raw capture");
+        direct.tryMotion = ^BOOL(NSData *data) {
+            if (writable) [reports addObject:data];
+            return writable;
+        };
+        check(direct.mouseReportIntervalMS == 2 && direct.fastMouseReportIntervalMS == 2,
+              @"new normal and fast settings default to 2 ms");
+        for (NSNumber *interval in @[@8, @4]) {
+            direct.mouseReportIntervalMS = interval.integerValue;
+            direct.now += .050;
+            [reports removeAllObjects];
+            for (int i = 0; i < 32; i++) {
+                stale((id)mouse,2,1);
+                if (i == 0) check(reports.count == 1, @"first move after idle is immediate");
+                direct.now += .00401;
+            }
+            [(NSTimer *)[direct valueForKey:@"motionTimer"] fire];
+            NSUInteger expected = interval.integerValue == 8 ? 17 : 32;
+            check(reports.count == expected, @"regular mouse motion follows the selected cadence including the tail");
+            NSInteger x = 0, y = 0;
+            for (NSData *report in reports) {
+                const int8_t *axis = report.bytes;
+                x += axis[1]; y += axis[2];
+            }
+            check(x == 64 && y == -32, @"both cadences preserve signed displacement");
+            printf("PASS: %ld ms raw mouse: 32 samples -> %lu reports, total (%ld, %ld)\n",
+                   (long)interval.integerValue,(unsigned long)reports.count,(long)x,(long)y);
+        }
+        direct.mouseReportIntervalMS = 7;
+        for (NSNumber *fast in @[@1, @2, @5, @9]) {
+            direct.fastMouseReportIntervalMS = fast.integerValue;
+            direct.now += .050; [reports removeAllObjects];
+            double start = direct.now;
+            stale((id)mouse,1,0);
+            direct.now += .0002; stale((id)mouse,70,0);
+            double due = [[direct valueForKey:@"scheduledMotionTime"] doubleValue];
+            check(reports.count == 1 && fabs(due-start-fast.doubleValue/1000.0) < .000001,
+                  @"fast motion respects a user-selected interval on either side of the normal interval");
+            direct.now = due+.00001; [(NSTimer *)[direct valueForKey:@"motionTimer"] fire];
+            check(reports.count == 2, @"the custom fast interval delivers the final move");
+            start = direct.now;
+            direct.now += .0002; stale((id)mouse,2,0);
+            due = [[direct valueForKey:@"scheduledMotionTime"] doubleValue];
+            check(fabs(due-start-.007) < .000001, @"slowing down uses the custom normal interval");
+            direct.now = due+.00001; [(NSTimer *)[direct valueForKey:@"motionTimer"] fire];
+            check(reports.count == 3 && ((const int8_t *)reports[2].bytes)[1] == 2,
+                  @"slow tail retained");
+        }
+        direct.usesWideMouseReports = ^BOOL{ return YES; };
+        direct.now += .050; [reports removeAllObjects];
+        stale((id)mouse,300,-100);
+        const uint8_t wideDiagonal[] = {0,0x2c,0x01,0x64,0,0,0};
+        check(reports.count == 1 && [reports[0] isEqual:[NSData dataWithBytes:wideDiagonal length:7]],
+              @"(300,100) reaches the transport in one wide XY report");
+        direct.now += .050;
+        stale((id)mouse,-32768,-32767);
+        const uint8_t limits[] = {0,0,0x80,0xff,0x7f,0,0};
+        check(reports.count == 2 && [reports[1] isEqual:[NSData dataWithBytes:limits length:7]],
+              @"both signed limits fit in one report");
+        direct.now += .050;
+        stale((id)mouse,-40000,-20000);
+        const uint8_t chunk1[] = {0,0,0x80,0,0x40,0,0}, chunk2[] = {0,0xc0,0xe3,0x20,0x0e,0,0};
+        check(reports.count == 4 && [reports[2] isEqual:[NSData dataWithBytes:chunk1 length:7]] &&
+              [reports[3] isEqual:[NSData dataWithBytes:chunk2 length:7]], @"wide overflow keeps direction and entire remainder");
+        puts("PASS: one-report 16-bit diagonal, signed endpoints and lossless overflow");
+        direct.usesWideMouseReports = ^BOOL{ return NO; };
+        direct.fastMouseReportIntervalMS = 2;
+        direct.mouseReportIntervalMS = 8;
+        [reports removeAllObjects];
+        direct.now += .010;
+        stale((id)mouse,3,-1);
+        for (int i = 0; i < 6; i++) stale((id)mouse,2,1);
+        direct.now += .0041;
+        [direct flushMotion];
+        check(reports.count == 1, @"a controller wakeup cannot release a burst ahead of its deadline");
+        direct.now += .0041;
+        [(NSTimer *)[direct valueForKey:@"motionTimer"] fire];
+        check(reports.count == 2 && ((const int8_t *)reports.lastObject.bytes)[1] == 12,
+              @"the last batch is delivered even when movement stops");
+        direct.now += .020;
+        writable = NO;
+        stale((id)mouse,3,1); stale((id)mouse,4,2);
+        check(reports.count == 2, @"a busy channel retains raw mouse motion");
+        writable = YES; [direct flushMotion]; [direct flushMotion];
+        const int8_t *resumed = reports.lastObject.bytes;
+        check(reports.count == 3 && resumed[1] == 7 && resumed[2] == -3,
+              @"channel availability flushes the accumulated raw movement exactly once");
+        [reports removeAllObjects];
+        direct.now += .020;
+        for (NSUInteger i = 0; i < 25; i++) {
+            stale((id)mouse,80,0);
+            check(reports.count == i+1 && ((const int8_t *)reports.lastObject.bytes)[1] == 80,
+                  @"fast horizontal samples reach the writer at 4 ms without a stop tail");
+            direct.now += .00401;
+        }
+        [reports removeAllObjects];
+        direct.now += .020;
+        stale((id)mouse,-300,-100);
+        check(reports.count == 2, @"large diagonal can use both slots");
+        const int8_t *firstPart = reports[0].bytes, *secondPart = reports[1].bytes;
+        check(firstPart[1] == -127 && firstPart[2] == 42 && secondPart[1] == -127 && secondPart[2] == 43,
+              @"split signed motion follows the diagonal in both reports");
+        direct.now += .001;
+        writable = NO; [direct flushMotion];
+        check(reports.count == 2, @"failed write retains the diagonal tail");
+        writable = YES; [direct flushMotion]; [direct flushMotion];
+        check(reports.count == 3 && ((const int8_t *)reports[2].bytes)[1] == -46 &&
+              ((const int8_t *)reports[2].bytes)[2] == 15, @"next free slot delivers the proportional tail exactly once");
+        [reports removeAllObjects];
+        direct.now += .020; stale((id)mouse,1,0);
+        double start = direct.now;
+        direct.now += .0004; stale((id)mouse,1,0);
+        direct.now += .0004; stale((id)mouse,65,0);
+        double deadline = [[direct valueForKey:@"scheduledMotionTime"] doubleValue];
+        check(fabs(deadline-start-.002) < .000001, @"acceleration advances an already armed slow timer");
+        direct.now = start+.00201; [(NSTimer *)[direct valueForKey:@"motionTimer"] fire];
+        check(reports.count == 2 && ((const int8_t *)reports[1].bytes)[1] == 66,
+              @"the last fast delta is sent at the advanced deadline without new input");
+        puts("PASS: fast horizontal and diagonal strokes, busy recovery and timer advance");
+        [reports removeAllObjects];
         stale((id)mouse,12,4);
-        [direct consume:move(3018000000,12,-4)];
+        [direct consume:move(3250000000,12,-4)];
         mouse.leftButton.pressedChangedHandler((id)mouse.leftButton,1,YES);
         direct.now += .008; stale((id)mouse,9,-3);
         check(reports.count==3 && ((const int8_t *)reports[0].bytes)[2]==-4 &&
               ((const int8_t *)reports[2].bytes)[0]==1, @"raw drag has ordered buttons and one copy of motion");
+        direct.now += .001; stale((id)mouse,5,0);
+        check(reports.count == 3, @"drag movement is pending before release");
         [NSNotificationCenter.defaultCenter postNotificationName:GCMouseDidDisconnectNotification object:mouse];
         stale((id)mouse,10,10);
-        check(direct.activeSource==PointerSourceSystem && reports.count==4 && ((const uint8_t *)reports[3].bytes)[0]==0,
-              @"unplug releases held button and ignores a stale callback");
-        direct.now += .008; [direct consume:move(3034000000,2,0)];
-        check(reports.count==5, @"window fallback resumes after unplug");
+        const int8_t *lastDrag = reports[3].bytes;
+        check(direct.activeSource==PointerSourceSystem && reports.count==5 && lastDrag[0]==1 &&
+              lastDrag[1]==5 && ((const uint8_t *)reports[4].bytes)[0]==0,
+              @"unplug drains the drag before releasing the button and ignores stale callbacks");
+        direct.now += .008; [direct consume:move(3300000000,2,0)];
+        check(reports.count==6, @"window fallback resumes after unplug");
         puts("PASS: alternate input sources, no duplicate motion, raw drag, unplug and fallback");
+        TimedPointer *scroll = [TimedPointer new]; scroll.now = 5;
+        [scroll setValue:@YES forKey:@"active"]; [reports removeAllObjects];
+        scroll.tryMotion = ^BOOL(NSData *data) { [reports addObject:data]; return YES; };
+        ScrollSample *swipe = [ScrollSample new];
+        swipe.hasPreciseScrollingDeltas = YES; swipe.phase = NSEventPhaseBegan;
+        swipe.scrollingDeltaX = -12; swipe.scrollingDeltaY = 12;
+        [scroll consume:(id)swipe];
+        swipe.phase = NSEventPhaseNone;
+        for (NSNumber *phase in @[@(NSEventPhaseBegan), @(NSEventPhaseChanged), @(NSEventPhaseEnded)]) {
+            swipe.momentumPhase = phase.unsignedIntegerValue; scroll.now += .010;
+            [scroll consume:(id)swipe];
+        }
+        check(reports.count == 1 && ((const int8_t *)reports[0].bytes)[3] == 1 &&
+              ((const int8_t *)reports[0].bytes)[4] == 1, @"one two-finger movement sends only physical scroll, on both axes");
+        swipe.momentumPhase = NSEventPhaseNone; swipe.phase = NSEventPhaseBegan;
+        swipe.scrollingDeltaY = 8; swipe.scrollingDeltaX = 0;
+        [scroll consume:(id)swipe]; [scroll consume:(id)swipe];
+        check(reports.count == 1, @"fractional wheel motion does not carry into another gesture");
+        swipe.hasPreciseScrollingDeltas = NO; swipe.phase = NSEventPhaseNone; swipe.scrollingDeltaY = 1;
+        [scroll consume:(id)swipe];
+        check(reports.count == 2 && ((const int8_t *)reports[1].bytes)[3] == 1, @"physical mouse wheel ticks still pass");
+        puts("PASS: silent and multiple mice, duplicate source handoff, two-finger scroll momentum and wheel ticks");
+        TimedPointer *stroke = [TimedPointer new];
+        stroke.trackpadContacts = YES;
+        [stroke setValue:@YES forKey:@"active"];
+        __block NSInteger sumX = 0, sumY = 0, count = 0;
+        stroke.tryMotion = ^BOOL(NSData *report) {
+            if (!writable) return NO;
+            const int8_t *axis = report.bytes;
+            sumX += axis[1]; sumY += axis[2]; count++;
+            return YES;
+        };
+        // Replay a 10 mm/s horizontal stroke sampled at 125 Hz.
+        double step = 10 * .008 * 72 / 25.4;
+        for (int i = 1; i <= 125; i++) {
+            stroke.now += .008;
+            [stroke moveTrackpadByX:step y:0];
+            check(sumX == lround(i * step * 2), @"slow stroke follows the nearest cumulative position");
+        }
+        check(count == 57 && sumX == 57 && sumY == 0, @"slow stroke produces 57 updates in one second");
+        [stroke endTrackpadContactAtTime:stroke.now];
+        stroke.trackpadSensitivity = 1;
+        stroke.now += .008;
+        writable = NO;
+        [stroke moveTrackpadByX:.5 y:-.5];
+        check(count == 57, @"blocked write stays queued");
+        writable = YES;
+        [stroke flushMotion]; [stroke flushMotion];
+        check(count == 58 && sumX == 58 && sumY == -1, @"half steps sent just once after a blocked write");
+        stroke.now += .008;
+        [stroke moveTrackpadByX:-.5 y:.5];
+        check(count == 59 && sumX == 57 && sumY == 0, @"reversing to the stroke origin has zero net movement");
+        puts("PASS: slow trackpad updates, sensitivity, exact reversal, and blocked writes");
+        TimedPointer *split = [TimedPointer new]; split.now = 10;
+        [split setValue:@YES forKey:@"active"]; [reports removeAllObjects];
+        split.tryMotion = ^BOOL(NSData *r){ [reports addObject:r]; return YES; };
+        split.send = ^(NSData *r){ [reports addObject:r]; };
+        split.shareMouse = NO; split.shareTrackpad = YES;
+        [split consume:move(10000000000,9,0)]; [split consume:touchMove(10001000000,5,0)];
+        check(reports.count == 1 && ((const int8_t *)reports[0].bytes)[1] == 5, @"trackpad only excludes mouse movement");
+        split.shareMouse = YES; split.shareTrackpad = NO; split.now += .010;
+        [split consume:touchMove(10010000000,7,0)]; [split consume:move(10012000000,3,0)];
+        check(reports.count == 2 && ((const int8_t *)reports[1].bytes)[1] == 3, @"mouse only excludes trackpad movement");
+        __block int backs = 0; split.onMiddleClick = ^{ backs++; };
+        [split consume:clickEvent(kCGEventOtherMouseDown,kCGMouseButtonCenter,NO)];
+        [split consume:clickEvent(kCGEventOtherMouseDown,kCGMouseButtonCenter,NO)];
+        [split consume:clickEvent(kCGEventOtherMouseUp,kCGMouseButtonCenter,NO)];
+        check(backs == 1 && reports.count == 2, @"one Back without a middle button report");
+        split.onMiddleClick = nil;
+        [split consume:clickEvent(kCGEventOtherMouseDown,kCGMouseButtonCenter,NO)];
+        [split consume:clickEvent(kCGEventOtherMouseUp,kCGMouseButtonCenter,NO)];
+        check(reports.count == 4 && ((const int8_t *)reports[2].bytes)[0] == 4, @"disabled preset forwards normal middle click");
+        split.now += .010; [reports removeAllObjects];
+        swipe.phase = NSEventPhaseChanged; swipe.hasPreciseScrollingDeltas = YES; swipe.scrollingDeltaY = 24;
+        [split consume:(id)swipe]; check(!reports.count, @"trackpad scroll is excluded in mouse-only mode");
+        swipe.phase = NSEventPhaseNone; swipe.hasPreciseScrollingDeltas = NO; swipe.scrollingDeltaY = 1;
+        [split consume:(id)swipe]; check(reports.count == 1, @"wheel stays active in mouse-only mode");
+        split.shareTrackpad = YES; split.shareMouse = NO; split.now += .010;
+        [split consume:(id)swipe]; check(reports.count == 1, @"wheel is excluded in trackpad-only mode");
+        swipe.phase = NSEventPhaseChanged; swipe.hasPreciseScrollingDeltas = YES; swipe.scrollingDeltaY = 24;
+        [split consume:(id)swipe]; check(reports.count == 2, @"trackpad scroll stays active independently");
+        split.shareMouse = YES; [reports removeAllObjects];
+        [split consume:clickEvent(kCGEventLeftMouseDown,kCGMouseButtonLeft,NO)];
+        [split consume:clickEvent(kCGEventLeftMouseDown,kCGMouseButtonLeft,YES)];
+        [split consume:clickEvent(kCGEventLeftMouseUp,kCGMouseButtonLeft,YES)];
+        check(reports.count == 1, @"trackpad release does not release a held mouse button");
+        [split consume:clickEvent(kCGEventLeftMouseUp,kCGMouseButtonLeft,NO)];
+        check(reports.count == 2 && ((const int8_t *)reports[1].bytes)[0] == 0, @"last source releases the shared HID button");
+        puts("PASS: independent physical sources and middle-click preset");
         puts("PASS: paced pointer, immediate start, exact stop, radio backpressure and click position");
     }
 }

@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/icon.png" width="80" height="80" alt="TabRelay icon"></p>
+<p align="center"><img src="app/assets/tabrelay.png" width="80" height="80" alt="TabRelay icon"></p>
 
 # TabRelay
 
@@ -13,18 +13,36 @@ Open the disk image, drag **TabRelay.app** into **Applications**, and open it fr
 ## Connect from a Mac
 
 1. In TabRelay, click **Pair device**. Select your Mac in the phone or tablet’s Bluetooth settings and confirm the pairing code on both screens.
-2. In TabRelay, click **Refresh** and select the device. Enable **Share trackpad** if you also want to move the pointer, click, drag, and scroll.
+2. In TabRelay, click **Refresh** and select the device. Enable **Share mouse**, **Share trackpad**, or both if you also want to move the pointer, click, drag, and scroll.
 3. Press **⌘⌥P** to start sharing. Press it again to return to your Mac. To choose a different shortcut, click the current shortcut in **Connection settings**.
 
-<img src="docs/connection-settings.png" width="460" alt="TabRelay on macOS showing device pairing, the switch shortcut, and the Share trackpad option">
+<img src="screenshots/connection-settings.png" width="460" alt="TabRelay on macOS showing device pairing, the switch shortcut, and the Share trackpad option">
 
-**Map Command to Ctrl** lets you keep using shortcuts such as **⌘A** for Select All and **⌘C** for Copy in apps that use Ctrl shortcuts. Open **Key mappings…** to change individual combinations. Three-finger navigation also needs gesture permission and support from the receiving device.
+**Map Command to Ctrl** lets you keep using shortcuts such as **⌘A** for Select All and **⌘C** for Copy in apps that use Ctrl shortcuts. While sharing, **⌘M** sends Meta+H to open the tablet’s Home screen. Open **Key mappings…** to change individual combinations. In **Trackpad → Gestures**, choose a single or double two-finger tap for Back, or turn the gesture off. Middle-click Back has its own switch. Three-finger navigation is off by default. Enable it to swipe up for Recents or down for Home in the sharing window. If Mission Control or App Exposé uses the same swipe, choose four fingers for that system gesture in Trackpad settings.
 
-<img src="docs/key-mappings.png" width="460" alt="The macOS key mapping editor with Command+C on the Mac mapped to Ctrl+C on the device">
+<img src="screenshots/key-mappings.png" width="460" alt="The macOS key mapping editor with Command+C on the Mac mapped to Ctrl+C on the device">
 
 ## macOS pointer preview
 
-In **Connection settings**, open **Pointer input** before sharing. Choose **Trackpad contacts** for one-finger movement or **Raw mouse** for an external mouse. **System pointer** restores the original behavior. The two alternate modes send measured deltas without splitting a sample for smoothing. If a raw mouse is unavailable, the app uses the system pointer. Each mode uses the same Bluetooth connection.
+In **Connection settings**, **Mouse** and **Trackpad** each have a movement source option. Turning the option off uses system pointer events for that device. All three options share the same Bluetooth connection. The sharing window shows the active source.
+
+| Input | Movement source | When to use it |
+| --- | --- | --- |
+| Raw mouse | Relative X/Y movement from the external mouse, with separate normal and fast report intervals | A mouse connected to the Mac via a 2.4 GHz receiver or USB. Falls back to system events when raw movement is unavailable |
+| Trackpad contacts | Single-finger travel across the trackpad, scaled by the selected sensitivity | Using the Mac trackpad with independent sensitivity |
+| System pointer | Pointer movement events supplied by macOS | Switching between mouse and trackpad, or comparing how system and raw movement feel |
+
+## Project layout
+
+| Directory | Contents |
+| --- | --- |
+| `app/ui/` | HTML, CSS, and JavaScript for the settings window |
+| `app/macos/` | App entry point and bundle metadata. `bluetooth/` handles the connection and HID reports, `input/` handles keyboard and pointer input, and `settings/` hosts the settings UI and mapping editor. |
+| `app/macos/locales/` | English and Simplified Chinese strings |
+| `Tests/` | Native tests and test runner |
+| `app/assets/` | Application icons (ICNS and PNG) |
+| `screenshots/` | README images |
+| `build/` | Compiled Mac app |
 
 ## Build from source
 

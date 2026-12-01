@@ -53,42 +53,41 @@ NSString *MappingChordLabel(NSInteger code, uint8_t mods, BOOL target) {
 @implementation MappedKeyboard {
     NSMutableIndexSet *_pressed;
     BOOL _backHeld;
-    DeviceLanguageShortcut _heldLanguageShortcut;
+    KeyMapping *_homeShortcut;
     NSMutableDictionary<NSNumber *,KeyMapping *> *_matched;
 }
 - (instancetype)init {
     if ((self = [super init])) {
         _pressed = [NSMutableIndexSet indexSet];
         _matched = [NSMutableDictionary dictionary];
+        _commandMAsHome = YES;
+        _homeShortcut = [KeyMapping fromSettings:@{@"source":@(kVK_ANSI_M), @"sourceMods":@8,
+                                                   @"target":@(kVK_ANSI_H), @"targetMods":@8}];
     }
     return self;
 }
 - (void)setKey:(unsigned short)code pressed:(BOOL)pressed {
     if (!pressed) {
         if (code == kVK_Escape) _backHeld = NO;
-        if (code == kVK_Space) _heldLanguageShortcut = DeviceLanguageUnchanged;
-        [_pressed removeIndex:code]; [_matched removeObjectForKey:@(code)]; return; }
+        [_pressed removeIndex:code]; [_matched removeObjectForKey:@(code)]; return;
+    }
     if ([_pressed containsIndex:code]) return;
     [_pressed addIndex:code];
     NSUInteger mask = (_physicalModifiers | (_physicalModifiers >> 4)) & 15;
     // Android Back is Meta+Escape even when editing shortcuts translate Command to Ctrl.
-    if (code == kVK_Escape) _backHeld = mask == 8 || (mask == 0 && _escapeAsBack);
+    if (code == kVK_Escape) _backHeld = mask == 0 && _escapeAsBack;
     for (KeyMapping *rule in _rules) {
         if (rule.source == code && rule.sourceMods == mask) { _matched[@(code)] = rule; break; }
     }
-    if (code == kVK_Space && mask == 4 && !_matched[@(code)]) _heldLanguageShortcut = _languageShortcut;
+    if (_commandMAsHome && code == _homeShortcut.source && mask == _homeShortcut.sourceMods && !_matched[@(code)])
+        _matched[@(code)] = _homeShortcut;
 }
 - (NSData *)report {
     // Keep the selected target until the physical key is released, even if modifiers change first.
     // Rebuilding also keeps a shared target down until its last source is released.
     [super reset];
     uint8_t consumed = _backHeld ? 8 : 0, added = _backHeld ? 8 : 0;
-    if (_heldLanguageShortcut != DeviceLanguageUnchanged) {
-        consumed |= 4;
-        added |= _heldLanguageShortcut == DeviceLanguageControlSpace ? 1 : 2;
-    }
     for (NSUInteger key = _pressed.firstIndex; key != NSNotFound; key = [_pressed indexGreaterThanIndex:key]) {
-        if (key == kVK_Space && _heldLanguageShortcut == DeviceLanguageShift) continue;
         KeyMapping *rule = _matched[@(key)];
         if (rule) { consumed |= rule.sourceMods; added |= rule.targetMods; }
         [super setKey:rule ? rule.target : (unsigned short)key pressed:YES];
@@ -98,7 +97,6 @@ NSString *MappingChordLabel(NSInteger code, uint8_t mods, BOOL target) {
     return [super report];
 }
 - (void)reset {
-    _heldLanguageShortcut = DeviceLanguageUnchanged;
     _backHeld = NO; [_pressed removeAllIndexes]; [_matched removeAllObjects]; _physicalModifiers = 0; [super reset];
 }
 @end

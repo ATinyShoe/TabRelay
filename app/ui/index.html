@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>TabRelay</title>
+  <link rel="stylesheet" href="settings.css">
+  <script defer src="settings.js"></script>
+</head>
+<body>
+  <aside>
+    <div class="brand"><img src="../assets/tabrelay.png" width="36" height="36" alt=""><strong>TabRelay</strong></div>
+    <nav>
+      <button data-page="connection" aria-current="page"><i class="glyph device"></i><span data-label>Connection</span></button>
+      <button data-page="keyboard"><i class="glyph keyboard"></i><span data-label>Keyboard</span></button>
+      <button data-page="mouse"><i class="glyph mouse"></i><span data-label>Mouse</span></button>
+      <button data-page="trackpad"><i class="glyph trackpad"></i><span data-label>Trackpad</span></button>
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="language-toggle" role="group" aria-label="Language / 语言">
+        <button type="button" data-language="en" aria-label="English" lang="en">EN</button>
+        <button type="button" data-language="zh-Hans" aria-label="简体中文" lang="zh-Hans">ZH</button>
+      </div>
+      <button class="quiet quit" data-action="quit" data-label>Quit TabRelay</button>
+    </div>
+  </aside>
+  <main>
+    <div class="scroll">
+      <section id="connection">
+        <h1 tabindex="-1" data-label>Connection</h1>
+        <div class="group device-group">
+          <div class="group-title"><label for="device" data-label>Target device</label><button id="pair" data-action="pair" class="link" hidden data-label>Pair device ↗</button></div>
+          <div class="device-path" data-link="idle">
+            <div class="endpoint mac"><div class="device-art" aria-hidden="true"><i class="notebook"></i></div><span class="endpoint-name" data-label>This Mac</span></div>
+            <i class="wire" aria-hidden="true"><b></b></i>
+            <div class="endpoint tablet"><div class="device-art" aria-hidden="true"><i class="slate"></i></div><select id="device"></select></div>
+          </div>
+          <div class="connection-status" role="status"><i class="dot"></i><span id="status"></span><button data-action="refresh" class="link refresh" data-label>Refresh</button><button id="disconnect" class="link" data-action="disconnect" hidden data-label>Disconnect</button></div>
+        </div>
+        <div class="group">
+          <div class="group-title"><h2 data-label>Switch shortcut</h2><button id="record" class="keycap" data-action="record" aria-labelledby="record-label record"></button><span id="record-label" class="sr" data-label>Record switch shortcut</span></div>
+          <div class="shortcut-help"><span id="shortcut-hint" role="status"></span><button class="link" data-action="reset" data-label>Use default</button></div>
+        </div>
+      </section>
+      <section id="keyboard" hidden>
+        <h1 tabindex="-1" data-label>Keyboard</h1>
+        <div class="group presets">
+          <h2 data-label>Default mappings</h2>
+          <div class="mapping-head"><span data-label>Mac key</span><span data-label>Device action</span></div>
+          <label class="row shortcut-row"><kbd>⌘ Command</kbd><span data-label>Send Ctrl</span><input type="checkbox" data-option="MapCommandToControl"></label>
+          <label class="row shortcut-row"><kbd>Esc</kbd><span data-label>Go back</span><input type="checkbox" data-option="EscapeAsBack"></label>
+          <label class="row shortcut-row"><span class="chord"><kbd>⌘</kbd><kbd>M</kbd></span><span data-label>Go to Home screen</span><input type="checkbox" data-option="CommandMHome"></label>
+        </div>
+        <button class="group mapping" data-action="mappings"><span class="mapping-copy">
+          <strong data-label>Key mappings…</strong><small data-label>Custom rules take precedence over keyboard presets.</small>
+        </span><span class="chevron" aria-hidden="true">›</span></button>
+      </section>
+      <section id="mouse" hidden>
+        <header class="page-heading"><h1 tabindex="-1" data-label>Mouse</h1>
+          <label class="share"><span data-label>Share mouse</span><input type="checkbox" role="switch" data-option="ShareExternalMouse"></label>
+        </header>
+        <div class="group">
+          <label class="row first"><span data-label>Use raw mouse movement</span><input type="checkbox" data-option="RawMouseMovement" aria-describedby="raw-hint"></label>
+          <p id="raw-hint" data-label>Reads external mouse movement directly. Uses system movement if needed.</p>
+          <fieldset id="intervals"><legend data-label>Mouse report interval (ms)</legend>
+            <div class="fields">
+              <label><span data-label>Normal</span><input id="normal" type="number" min="1" max="1000" step="1" required></label>
+              <label><span data-label>Fast</span><input id="fast" type="number" min="1" max="1000" step="1" required></label>
+            </div>
+          </fieldset>
+          <p class="error" id="interval-error" role="status" hidden data-label>Enter a whole number from 1 to 1000 ms.</p>
+        </div>
+        <div class="group presets"><h2 data-label>Default mappings</h2>
+          <label class="row"><span data-label>Middle click  Back</span><input type="checkbox" data-option="MiddleClickBack"></label>
+        </div>
+        <details class="group"><summary data-label>More pointer settings…</summary>
+          <label class="row"><span data-label>Smooth pointer movement</span><input type="checkbox" id="smooth"></label>
+          <label class="row"><span data-label>8-bit mouse compatibility</span><input type="checkbox" id="legacy"></label>
+        </details>
+      </section>
+      <section id="trackpad" hidden>
+        <header class="page-heading"><h1 tabindex="-1" data-label>Trackpad</h1>
+          <label class="share"><span data-label>Share trackpad</span><input type="checkbox" role="switch" data-option="ShareTouchpad"></label>
+        </header>
+        <div class="group">
+          <label class="row first"><span data-label>Use trackpad contacts</span><input type="checkbox" data-option="TrackpadContacts" aria-describedby="contacts-hint"></label>
+          <p id="contacts-hint" data-label>Uses one finger’s travel on the trackpad. Adjust sensitivity below.</p>
+          <label class="row"><span data-label>Trackpad sensitivity</span><select id="sensitivity"><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option></select></label>
+        </div>
+        <div class="group presets"><h2 data-label>Gestures</h2>
+          <fieldset class="tap-picker">
+            <legend data-label>Two-finger Back gesture</legend>
+            <div class="segments">
+              <label><input type="radio" name="twoFingerBack" value="off"><span data-label>Off</span></label>
+              <label><input type="radio" name="twoFingerBack" value="single"><span data-label>Single tap</span></label>
+              <label><input type="radio" name="twoFingerBack" value="double" aria-describedby="double-help"><span data-label>Double tap</span></label>
+            </div>
+            <p id="double-help" hidden data-label>Tap with both fingers, lift, then tap again in the same spot to go back once.</p>
+          </fieldset>
+          <label class="row"><span data-label>Three-finger swipe: up for Recents, down for Home</span><input type="checkbox" data-option="ThreeFingerNavigation" aria-describedby="gesture-help"></label>
+          <details class="note"><summary data-label>macOS gesture settings</summary><p id="gesture-help" data-label>macOS handles system gestures first. If a three-finger swipe opens Mission Control or App Exposé, set that gesture to four fingers in System Settings → Trackpad → More Gestures.</p></details>
+        </div>
+      </section>
+    </div>
+    <footer>
+      <div class="route"><i class="route-mark" aria-hidden="true">⌁</i><span class="caption" data-label>Current input</span><strong id="route"></strong></div>
+      <button data-action="close" data-label>Close</button><button class="primary" id="primary" data-action="primary" disabled></button>
+    </footer>
+  </main>
+</body>
+</html>
