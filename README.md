@@ -16,6 +16,8 @@ TabRelay is a tool for the Mac: it lends your Mac’s keyboard, trackpad, and mo
 
 Open the disk image, drag **TabRelay.app** into **Applications**, and open it from there. This build is ad-hoc signed and has not been notarized by Apple.
 
+macOS blocks the first launch and offers **Move to Trash**. Open **System Settings → Privacy & Security**, scroll to the bottom of the window, and click **Open Anyway**, then confirm.
+
 ## Connect from a Mac
 
 1. In TabRelay, click **Pair device**. Select your Mac in the phone or tablet’s Bluetooth settings and confirm the pairing code on both screens.
