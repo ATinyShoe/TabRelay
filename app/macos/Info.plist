@@ -7,7 +7,7 @@
 <key>CFBundleIconFile</key><string>TabRelay</string>
 <key>CFBundleExecutable</key><string>TabRelay</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleIdentifier</key><string>local.tools.HonorPadKeyboard</string>
+<key>CFBundleIdentifier</key><string>com.atinyshoe.tabrelay</string>
 <key>CFBundleVersion</key><string>15</string>
 <key>CFBundleShortVersionString</key><string>1.0.0</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>

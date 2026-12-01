@@ -73,7 +73,7 @@ static CGEventRef earlyPointerMove(CGEventTapProxy proxy, CGEventType type, CGEv
         _trackpadSensitivity = 2;
         _mouseReportIntervalMS = 2;
         _fastMouseReportIntervalMS = 2;
-        _mouseTimingLog = os_log_create("local.tools.HonorPadKeyboard", "MouseTiming");
+        _mouseTimingLog = os_log_create("com.atinyshoe.tabrelay", "MouseTiming");
     }
     return self;
 }
