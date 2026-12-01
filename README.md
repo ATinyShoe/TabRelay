@@ -4,9 +4,17 @@
 
 [简体中文](README.zh-CN.md)
 
-Use your Mac’s keyboard, trackpad, and mouse to control a phone or tablet over Bluetooth. Press one shortcut to switch to the device and press it again to return. TabRelay is a free alternative to [KeyPad](https://toolbunch.com/). The receiving device just needs Bluetooth keyboard and mouse support.
+Lend your Mac’s keyboard, trackpad, and mouse to your phone or tablet over Bluetooth. Press one shortcut to switch over, then press it again to come back. All the receiving device needs is Bluetooth keyboard and mouse support.
 
 **[Download for Mac (.dmg)](https://github.com/ATinyShoe/TabRelay/releases/download/v0.9.0-rc.7/TabRelay.dmg)** · macOS 13 or later · Apple silicon and Intel
+
+## I just wanted to play MiSide
+
+I used [KeyPad](https://toolbunch.com/) to connect my Mac’s keyboard and mouse to my tablet, fired up DroidDeck, and started playing *MiSide*. Three days later, KeyPad asked me to pay to keep using it.
+
+So I picked up a side quest. I wrote a free alternative and called it **TabRelay**.
+
+## Install
 
 Open the disk image, drag **TabRelay.app** into **Applications**, and open it from there. This release candidate is ad-hoc signed and has not been notarized by Apple.
 
