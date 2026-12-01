@@ -8,9 +8,9 @@
 
 **[下载 Mac 版（DMG）](https://github.com/ATinyShoe/TabRelay/releases/download/v0.9.0-rc.7/TabRelay.dmg)** · macOS 13 或更高版本 · 支持 Apple 芯片和 Intel
 
-## 本来只想玩会儿《米塔》
+## 本来只想玩会儿《米塔 MiSide》
 
-我用 [KeyPad](https://toolbunch.com/) 把 Mac 的键鼠连到平板，打开 DroidDeck，玩上了《米塔》。三天后，KeyPad 提醒我，想继续用就得付费。
+我用 [KeyPad](https://toolbunch.com/) 把 Mac 的键鼠连到平板，打开 DroidDeck，玩上了[《米塔 MiSide》](https://store.steampowered.com/app/2527500/MiSide/?l=schinese)。三天后，KeyPad 提醒我，想继续用就得付费。
 
 于是我给自己接了个支线任务，写一个免费的 KeyPad 平替。这个支线任务就叫 **TabRelay**。
 

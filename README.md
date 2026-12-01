@@ -10,7 +10,7 @@ Lend your Mac’s keyboard, trackpad, and mouse to your phone or tablet over Blu
 
 ## I just wanted to play MiSide
 
-I used [KeyPad](https://toolbunch.com/) to connect my Mac’s keyboard and mouse to my tablet, fired up DroidDeck, and started playing *MiSide*. Three days later, KeyPad asked me to pay to keep using it.
+I used [KeyPad](https://toolbunch.com/) to connect my Mac’s keyboard and mouse to my tablet, fired up DroidDeck, and started playing [*MiSide*](https://store.steampowered.com/app/2527500/MiSide/?l=english). Three days later, KeyPad asked me to pay to keep using it.
 
 So I picked up a side quest. I wrote a free alternative and called it **TabRelay**.
 
