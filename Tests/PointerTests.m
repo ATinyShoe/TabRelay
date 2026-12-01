@@ -3,6 +3,7 @@
 
 @interface PointerCapture (MouseTest)
 - (void)startRawMouse;
+- (void)observeMouse:(GCMouse *)mouse;
 @end
 @interface MouseButtonStub : NSObject
 @property(copy) GCControllerButtonValueChangedHandler pressedChangedHandler;
@@ -58,8 +59,147 @@ static NSEvent *clickEvent(CGEventType type, CGMouseButton button, BOOL touch) {
     if (touch) CGEventSetIntegerValueField(cg,kCGMouseEventSubtype,NSEventSubtypeTouch);
     NSEvent *event = [NSEvent eventWithCGEvent:cg]; CFRelease(cg); return event;
 }
+typedef void (^MouseStep)(int x, int y);
+
+static NSPoint sumLegacyMotion(NSArray<NSData *> *reports) {
+    NSPoint sum = NSZeroPoint;
+    for (NSData *report in reports) {
+        check(report.length == 5, @"expected legacy mouse report");
+        const int8_t *axis = report.bytes;
+        sum.x += axis[1]; sum.y += axis[2];
+    }
+    return sum;
+}
+
+static void warmMouseCadence(TimedPointer *p, MouseStep sample, NSTimeInterval period) {
+    p.now += .1;
+    // Let every previous tail drain, just as a running main loop would.
+    [p flushMotion];
+    for (int i = 0; i < 6; i++) {
+        NSTimeInterval start = p.now;
+        sample(181,-81);
+        p.now = start + period/2 + .000001; [p flushMotion];
+        p.now = start + period;
+    }
+}
+
+static void testOverflowPacing(BOOL raw) {
+    TimedPointer *p = [TimedPointer new];
+    p.now = 40; p.smoothMovement = YES; p.rawMouseMovement = YES;
+    p.mouseReportIntervalMS = p.fastMouseReportIntervalMS = 4;
+    [p setValue:@YES forKey:@"active"];
+    MouseStub *mouse = [MouseStub new]; mouse.leftButton = [MouseButtonStub new];
+    if (raw) { [p startRawMouse]; [p observeMouse:(id)mouse]; }
+    MouseStep sample = ^(int x, int y) {
+        if (raw) mouse.mouseMovedHandler((id)mouse,x,-y);
+        else [p consume:move(llround(p.now * 1e9),x,y)];
+    };
+    __block BOOL writable = YES;
+    NSMutableArray<NSData *> *reports = [NSMutableArray array];
+    p.tryMotion = ^BOOL(NSData *r) { if (writable) [reports addObject:r]; return writable; };
+    p.send = ^(NSData *r) { [reports addObject:r]; };
+    sample(181,-81);
+    check(reports.count == 2 && NSEqualPoints(sumLegacyMotion(reports),NSMakePoint(181,-81)),
+          @"first 8-bit overflow after idle is submitted immediately");
+    warmMouseCadence(p,sample,.008);
+    [reports removeAllObjects]; sample(181,-81);
+    NSPoint front = sumLegacyMotion(reports);
+    check(reports.count == 1 && fabs(front.x-90.5)==.5 && fabs(front.y+40.5)==.5,
+          @"stable fast 8-bit movement sends a balanced first half");
+    p.now += .0035; [p flushMotion];
+    check(reports.count == 1, @"early writable callback cannot release a reserved half");
+    p.now += .00051;
+    [(NSTimer *)[p valueForKey:@"motionTimer"] fire];
+    check(reports.count == 2 && NSEqualPoints(sumLegacyMotion(reports),NSMakePoint(181,-81)),
+          @"a final timer delivers the signed odd remainder exactly once");
+    [p flushMotion]; check(reports.count == 2, @"idle callback adds no extra motion");
+
+    warmMouseCadence(p,sample,.008);
+    [reports removeAllObjects]; sample(181,-81);
+    p.now += .001; sample(-181,81);
+    p.now += .010; [p flushMotion];
+    check(reports.count >= 3 && NSEqualPoints(sumLegacyMotion([reports subarrayWithRange:NSMakeRange(0,2)]), NSMakePoint(181,-81)) &&
+          NSEqualPoints(sumLegacyMotion(reports),NSZeroPoint),
+          @"early reversal releases the previous endpoint before starting the return stroke");
+
+    warmMouseCadence(p,sample,.008);
+    [reports removeAllObjects]; sample(181,-81); p.now += .001;
+    if (raw) mouse.leftButton.pressedChangedHandler((id)mouse.leftButton,1,YES);
+    else [p consume:clickEvent(kCGEventLeftMouseDown,kCGMouseButtonLeft,NO)];
+    check(reports.count == 3 && NSEqualPoints(sumLegacyMotion(reports), NSMakePoint(181,-81)) &&
+          ((const uint8_t *)reports[1].bytes)[0] == 0 && ((const uint8_t *)reports[2].bytes)[0] == 1,
+          @"click follows both motion packets even before the tail deadline");
+    if (raw) mouse.leftButton.pressedChangedHandler((id)mouse.leftButton,0,NO);
+    else [p consume:clickEvent(kCGEventLeftMouseUp,kCGMouseButtonLeft,NO)];
+
+    warmMouseCadence(p,sample,.008);
+    [reports removeAllObjects]; sample(181,-81);
+    writable = NO; p.now += .0041; [p flushMotion];
+    check(reports.count == 1, @"rejected soft tail remains pending");
+    p.now += .0039; sample(181,-81);
+    writable = YES;
+    for (int i=0; i<5; i++) { [p flushMotion]; p.now += .0041; }
+    check(NSEqualPoints(sumLegacyMotion(reports), NSMakePoint(362,-162)), @"backpressure never loses or duplicates an odd remainder");
+
+    warmMouseCadence(p,sample,.008);
+    [reports removeAllObjects]; writable = NO; sample(181,-81);
+    check(!reports.count, @"failed first submission cannot commit a reserved half");
+    p.now += .0005; writable = YES; [p flushMotion];
+    check(reports.count == 2 && NSEqualPoints(sumLegacyMotion(reports),NSMakePoint(181,-81)),
+          @"queue reopening drains both parts of an unsubmitted move without a new artificial deadline");
+
+    warmMouseCadence(p,sample,.008);
+    [reports removeAllObjects]; writable = NO; sample(181,-81);
+    check(!reports.count, @"mapped-click fixture rejects the first motion write");
+    __block NSUInteger backActions = 0;
+    p.onMiddleClick = ^{
+        backActions++;
+        check(reports.count == 2 && NSEqualPoints(sumLegacyMotion(reports),NSMakePoint(181,-81)),
+              @"mapped middle-click sees the full movement when navigation begins");
+    };
+    p.now += .0005;
+    [p consume:clickEvent(kCGEventOtherMouseDown,kCGMouseButtonCenter,NO)];
+    [p consume:clickEvent(kCGEventOtherMouseUp,kCGMouseButtonCenter,NO)];
+    p.onMiddleClick = nil; writable = YES; [p flushMotion];
+    check(backActions == 1 && reports.count == 2, @"mapped middle-click leaves no button or duplicate motion behind");
+
+    warmMouseCadence(p,sample,.008);
+    [reports removeAllObjects]; sample(181,-81);
+    check(reports.count == 1, @"wheel fixture has a paced motion tail");
+    ScrollSample *wheel = [ScrollSample new]; wheel.scrollingDeltaY = 1;
+    p.now += .001; [p consume:(id)wheel];
+    check(reports.count >= 2 && NSEqualPoints(sumLegacyMotion(reports),NSMakePoint(181,-81)),
+          @"wheel input releases outstanding motion before its deadline");
+    p.now += .010; [p flushMotion];
+    check(reports.count == 3 && ((const int8_t *)reports[2].bytes)[3] == 1,
+          @"one wheel increment follows both parts of the movement");
+
+    warmMouseCadence(p,sample,.008);
+    [reports removeAllObjects]; sample(181,-81); p.now += .002; sample(185,-77);
+    check(reports.count >= 3 && NSEqualPoints(sumLegacyMotion([reports subarrayWithRange:NSMakeRange(0,2)]),NSMakePoint(181,-81)),
+          @"new forward motion cannot be written ahead of the preceding tail");
+    p.now += .010; [p flushMotion];
+    check(NSEqualPoints(sumLegacyMotion(reports),NSMakePoint(366,-158)), @"both consecutive endpoints survive an early sample");
+
+    warmMouseCadence(p,sample,.004);
+    [reports removeAllObjects]; sample(181,-81);
+    check(reports.count == 2 && NSEqualPoints(sumLegacyMotion(reports), NSMakePoint(181,-81)),
+          @"4 ms input at a 4 ms setting keeps both 8-bit fragments immediate");
+    p.smoothMovement = NO;
+    warmMouseCadence(p,sample,.008); [reports removeAllObjects]; sample(181,-81);
+    check(reports.count == 2, @"disabled smoothing bypasses the reserved half");
+    p.smoothMovement = YES;
+    p.usesWideMouseReports = ^BOOL { return YES; };
+    warmMouseCadence(p,sample,.008); [reports removeAllObjects]; sample(181,-81);
+    const uint8_t wide[] = {0,181,0,175,255,0,0};
+    check(reports.count == 1 && [reports[0] isEqual:[NSData dataWithBytes:wide length:sizeof(wide)]],
+          @"wide report keeps the complete movement in one write");
+}
+
 int main(void) {
     @autoreleasepool {
+        testOverflowPacing(YES); testOverflowPacing(NO);
+        puts("PASS: stable raw and system mouse overflow pacing, exact tails, turns, clicks and busy recovery");
         TimedPointer *ptr = [TimedPointer new]; ptr.now = 1;
         [ptr setValue:@YES forKey:@"active"];
         NSMutableArray<NSData *> *reports = [NSMutableArray array];

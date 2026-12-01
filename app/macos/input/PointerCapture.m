@@ -8,7 +8,14 @@
 // delivery bursts after AppKit was busy, before they reach the controller queue.
 static const NSTimeInterval motionInterval = 0.004;
 static const NSTimeInterval smoothInterval = 0.006;
+static const NSTimeInterval maxSplitDelay = 0.004;
 enum { fastMotionThreshold = 64 };
+
+static BOOL stableMousePeriod(NSTimeInterval previous, NSTimeInterval current) {
+    // Allow delivery jitter around a 125 Hz mouse's nominal 8 ms period.
+    return previous >= 0.007 && previous <= 0.010 && current >= 0.007 && current <= 0.010 &&
+        fabs(current - previous) <= 0.0015;
+}
 
 @interface PointerCapture ()
 - (void)acceptMove:(NSEvent *)event early:(BOOL)early;
@@ -40,6 +47,10 @@ static CGEventRef earlyPointerMove(CGEventTapProxy proxy, CGEventType type, CGEv
     NSTimer *_motionTimer;
     NSTimeInterval _scheduledMotionTime;
     BOOL _rawSplitPending;
+    NSTimeInterval _previousMouseTime, _previousMouseGap, _splitTailDue;
+    NSPoint _previousMouseDelta;
+    int _splitTailX, _splitTailY;
+    BOOL _systemMouseDelta;
     BOOL _flushingMotion;
     NSTimeInterval _lastSampleTime;
     NSTimeInterval _lastContactEndTime;
@@ -100,17 +111,60 @@ static CGEventRef earlyPointerMove(CGEventTapProxy proxy, CGEventType type, CGEv
 - (BOOL)hasPointerFocus {
     return _active && _window.keyWindow && NSApp.active;
 }
+- (void)resetMouseCadence {
+    _previousMouseTime = _previousMouseGap = _splitTailDue = 0;
+}
+- (void)queueX:(double)x y:(double)y mouseMove:(BOOL)mouseMove {
+    NSTimeInterval now = [self motionTime];
+    NSTimeInterval gap = now - _previousMouseTime;
+    // Only spread packets the 8-bit descriptor already requires. Require two
+    // similar sampling periods and continued motion in the same direction.
+    double dx = trunc(_dx + x), dy = trunc(_dy + y);
+    double distance = fmax(fabs(dx), fabs(dy));
+    BOOL hasTail = _splitTailX || _splitTailY;
+    BOOL pace = mouseMove && self.smoothMovement && !_buttons && !hasTail &&
+        distance > 127 && distance <= 254 && [self largestPendingAxis] < 1 &&
+        !self.wideAxes && stableMousePeriod(_previousMouseGap, gap) &&
+        (_activeSource != PointerSourceMouse || _fastMouseReportIntervalMS <= 4) &&
+        x * _previousMouseDelta.x + y * _previousMouseDelta.y >
+            0.5 * hypot(x,y) * hypot(_previousMouseDelta.x,_previousMouseDelta.y);
+    if (mouseMove) {
+        _previousMouseGap = _previousMouseTime > 0 ? gap : 0;
+        _previousMouseTime = now;
+        _previousMouseDelta = NSMakePoint(x,y);
+    } else {
+        [self resetMouseCadence];
+    }
+    _systemMouseDelta = mouseMove && _activeSource == PointerSourceSystem;
+    _splitTailDue = 0; // A newer sample takes priority over the old deadline.
+    _dx += x; _dy += y;
+    if (pace) {
+        int firstX = (int)lround(dx / 2), firstY = (int)lround(dy / 2);
+        NSData *report = [self reportWithX:firstX y:firstY wheel:0 pan:0];
+        _spreadSample = NO;
+        if (![self writeMotion:report synchronous:NO]) return; // Retry the full delta on the next writable callback.
+        _dx -= dx; _dy -= dy;
+        _splitTailX = (int)dx - firstX; _splitTailY = (int)dy - firstY;
+        _splitTailDue = now + fmin(maxSplitDelay, gap / 2);
+        _lastMotionWriteTime = now;
+        _nextMotionTime = now + (_activeSource == PointerSourceMouse ? _fastMouseReportIntervalMS / 1000.0 : motionInterval);
+        [self scheduleMotionIn:fmax(0, _splitTailDue - [self motionTime])];
+        return;
+    }
+    [self flushMotion];
+}
 - (void)moveDirectByX:(double)x y:(double)y {
     if (!self.hasPointerFocus || !(x || y) || !isfinite(x) || !isfinite(y)) return;
     if (_activeSource == PointerSourceMouse) os_log_debug(_mouseTimingLog, "Mouse sample");
     _spreadSample = NO;
-    _dx += x; _dy += y;
-    [self flushMotion];
+    [self queueX:x y:y mouseMove:_activeSource != PointerSourceTrackpad];
 }
 - (void)moveTrackpadByX:(double)x y:(double)y {
     if (!_shareTrackpad || !_trackpadContacts || !self.hasPointerFocus || !isfinite(x) || !isfinite(y)) return;
     if (!_inContact) { _inContact = YES; _strokePosition = NSZeroPoint; }
     if (_activeSource != PointerSourceTrackpad) {
+        [self resetMouseCadence];
+        if (_splitTailX || _splitTailY) [self flushMotion];
         _activeSource = PointerSourceTrackpad;
         _spreadSample = NO; _nextMotionTime = 0;
         if (self.sourceChanged) self.sourceChanged();
@@ -132,12 +186,17 @@ static CGEventRef earlyPointerMove(CGEventTapProxy proxy, CGEventType type, CGEv
     _nextMotionTime = 0;
     if (self.sourceChanged) self.sourceChanged();
 }
+- (void)finishMotionBeforeButton {
+    [_motionTimer invalidate]; _motionTimer = nil; _nextMotionTime = 0; _rawSplitPending = NO;
+    [self resetMouseCadence];
+    [self flushSplitTail:YES];
+    _spreadSample = NO; _lastSampleTime = 0;
+    while ([self flushPending:YES spread:NO]) {}
+}
 - (void)setButton:(NSUInteger)button down:(BOOL)down {
     uint8_t mask = 1 << button;
     if (((_buttons & mask) != 0) == down) return;
-    [_motionTimer invalidate]; _motionTimer = nil; _nextMotionTime = 0; _rawSplitPending = NO;
-    _spreadSample = NO; _lastSampleTime = 0;
-    while ([self flushPending:YES spread:NO]) {}
+    [self finishMotionBeforeButton];
     if (!_active) return;
     if (down) _buttons |= mask; else _buttons &= ~mask;
     self.send([self reportWithX:0 y:0 wheel:0 pan:0]);
@@ -148,7 +207,10 @@ static CGEventRef earlyPointerMove(CGEventTapProxy proxy, CGEventType type, CGEv
     if (((*source & mask) != 0) == down) return;
     if (down) *source |= mask; else *source &= ~mask;
     if (!trackpad && button == 2 && self.onMiddleClick) {
-        if (down) self.onMiddleClick();
+        if (down) {
+            [self finishMotionBeforeButton];
+            if (_active && self.onMiddleClick) self.onMiddleClick();
+        }
         return;
     }
     [self setButton:button down:((_mouseButtons | _trackpadButtons) & mask) != 0];
@@ -182,6 +244,7 @@ static CGEventRef earlyPointerMove(CGEventTapProxy proxy, CGEventType type, CGEv
                 return;
             }
             capture->_rawMouse = device;
+            [capture resetMouseCadence];
             capture->_spreadSample = NO; capture->_nextMotionTime = 0; capture->_rawSplitPending = NO;
             capture->_lastSystemMouseMove = 0;
             capture->_probeNextSystemMove = NO;
@@ -217,6 +280,8 @@ static CGEventRef earlyPointerMove(CGEventTapProxy proxy, CGEventType type, CGEv
     if (mouse == _rawMouse) {
         for (NSUInteger i = 0; i < 3; i++) [self button:i down:NO trackpad:NO];
         _rawMouse = nil; _activeSource = PointerSourceSystem; _rawSplitPending = NO;
+        [self resetMouseCadence];
+        if (_splitTailX || _splitTailY) [self flushMotion];
         if (self.sourceChanged) self.sourceChanged();
     }
     if (!_observedMice.count && _mouseProbeTimer) [self finishMouseProbe];
@@ -241,22 +306,8 @@ static CGEventRef earlyPointerMove(CGEventTapProxy proxy, CGEventType type, CGEv
     return self.wideAxes ? WidePointerReport(_buttons,x,y,wheel,pan) : PointerReport(_buttons,x,y,wheel,pan);
 }
 static int clampAxis(double value, int low, int high) { return (int)fmax(low,fmin(high,trunc(value))); }
-- (BOOL)flushPending:(BOOL)synchronous spread:(BOOL)spread {
-    BOOL wide = self.wideAxes;
-    int low = wide ? INT16_MIN : -127, high = wide ? INT16_MAX : 127;
-    int x = clampAxis(_dx, low, high), y = clampAxis(_dy, low, high);
-    int wheel = clampAxis(_wheel,-127,127), pan = clampAxis(_pan,-127,127);
-    if (!_active || _flushingMotion || !(x || y || wheel || pan)) return NO;
-    if (_activeSource == PointerSourceMouse && (trunc(_dx) != x || trunc(_dy) != y)) {
-        // Each chunk should follow the measured direction, including diagonal drags.
-        double scale = 1.0 / fmax(trunc(_dx) / (_dx < 0 ? low : high), trunc(_dy) / (_dy < 0 ? low : high));
-        x = (int)lround(trunc(_dx) * scale);
-        y = (int)lround(trunc(_dy) * scale);
-    }
-    // Keep at most one third of an already observed movement for the next update.
-    // Integer division leaves very small movements intact.
-    if (spread) { x -= x / 3; y -= y / 3; }
-    NSData *report = [self reportWithX:x y:y wheel:wheel pan:pan];
+- (BOOL)writeMotion:(NSData *)report synchronous:(BOOL)synchronous {
+    if (!_active || _flushingMotion) return NO;
     _flushingMotion = YES;
     BOOL accepted = YES;
     if (synchronous) self.send(report);
@@ -266,7 +317,33 @@ static int clampAxis(double value, int low, int high) { return (int)fmax(low,fmi
         else os_log_debug(_mouseTimingLog, "Motion write busy");
     }
     _flushingMotion = NO;
-    if (!accepted || !_active) return NO;
+    return accepted && _active;
+}
+- (BOOL)flushSplitTail:(BOOL)synchronous {
+    if (!_splitTailX && !_splitTailY) return YES;
+    if (![self writeMotion:[self reportWithX:_splitTailX y:_splitTailY wheel:0 pan:0] synchronous:synchronous]) return NO;
+    _splitTailX = _splitTailY = 0;
+    _splitTailDue = 0;
+    return YES;
+}
+- (BOOL)flushPending:(BOOL)synchronous spread:(BOOL)spread {
+    BOOL wide = self.wideAxes;
+    int low = wide ? INT16_MIN : -127, high = wide ? INT16_MAX : 127;
+    int x = clampAxis(_dx, low, high), y = clampAxis(_dy, low, high);
+    int wheel = clampAxis(_wheel,-127,127), pan = clampAxis(_pan,-127,127);
+    if (!_active || _flushingMotion || !(x || y || wheel || pan)) return NO;
+    if ((_activeSource == PointerSourceMouse || (_systemMouseDelta && !wide && self.smoothMovement)) &&
+        (trunc(_dx) != x || trunc(_dy) != y)) {
+        // Each chunk should follow the measured direction, including diagonal drags.
+        double scale = 1.0 / fmax(trunc(_dx) / (_dx < 0 ? low : high), trunc(_dy) / (_dy < 0 ? low : high));
+        x = (int)lround(trunc(_dx) * scale);
+        y = (int)lround(trunc(_dy) * scale);
+    }
+    // Keep at most one third of an already observed movement for the next update.
+    // Integer division leaves very small movements intact.
+    if (spread) { x -= x / 3; y -= y / 3; }
+    NSData *report = [self reportWithX:x y:y wheel:wheel pan:pan];
+    if (![self writeMotion:report synchronous:synchronous]) return NO;
     _dx -= x; _dy -= y; _wheel -= wheel; _pan -= pan;
     return YES;
 }
@@ -292,6 +369,12 @@ static int clampAxis(double value, int low, int high) { return (int)fmax(low,fmi
     return fmax(fmax(fabs(_dx),fabs(_dy)),fmax(fabs(_wheel),fabs(_pan)));
 }
 - (void)flushMotion {
+    if (!_active || _flushingMotion) return;
+    if (_splitTailX || _splitTailY) {
+        NSTimeInterval delay = _splitTailDue - [self motionTime];
+        if (delay > 0 && self.smoothMovement) { [self scheduleMotionIn:delay]; return; }
+        if (![self flushSplitTail:NO]) return;
+    }
     double pending = [self largestPendingAxis];
     if (!_active || pending < 1) { _rawSplitPending = NO; return; }
     NSTimeInterval now = [self motionTime];
@@ -341,6 +424,7 @@ static int clampAxis(double value, int low, int high) { return (int)fmax(low,fmi
     [self cancelMouseProbe];
     if (!self.hasPointerFocus) return;
     BOOL switched = _activeSource != PointerSourceSystem;
+    [self resetMouseCadence];
     _rawMouse = nil; _activeSource = PointerSourceSystem;
     _rawSplitPending = NO; _lastSampleTime = 0;
     if (switched && self.sourceChanged) self.sourceChanged();
@@ -383,6 +467,7 @@ static int clampAxis(double value, int low, int high) { return (int)fmax(low,fmi
     }
     if (mouseMode) _lastSystemMouseMove = now;
     if (_activeSource != PointerSourceSystem) {
+        [self resetMouseCadence];
         _activeSource = PointerSourceSystem;
         if (self.sourceChanged) self.sourceChanged();
     }
@@ -390,7 +475,7 @@ static int clampAxis(double value, int low, int high) { return (int)fmax(low,fmi
     _spreadSample = !mouseMode && event.type == NSEventTypeMouseMoved && _lastSampleTime > 0 &&
         gap >= motionInterval && gap <= 0.040;
     _lastSampleTime = now;
-    _dx += event.deltaX; _dy += event.deltaY; [self flushMotion];
+    [self queueX:event.deltaX y:event.deltaY mouseMove:!touch && event.type == NSEventTypeMouseMoved];
 }
 - (BOOL)consume:(NSEvent *)e {
     if (!_active) return NO;
@@ -411,6 +496,7 @@ static int clampAxis(double value, int low, int high) { return (int)fmax(low,fmi
                 if (e.phase & (NSEventPhaseEnded | NSEventPhaseCancelled)) _scrollRemainder = NSZeroPoint;
             }
             _spreadSample = NO; _lastSampleTime = 0;
+            [self resetMouseCadence];
             _wheel += y; _pan -= x; [self flushMotion];
             return YES;
         }
@@ -435,7 +521,10 @@ static int clampAxis(double value, int low, int high) { return (int)fmax(low,fmi
 - (void)stop {
     [_motionTimer invalidate]; _motionTimer = nil;
     if (!_active) return;
+    // Settle an already-started split while the current host still owns input.
+    if (self.send) [self flushSplitTail:YES];
     _active = NO; _window = nil;
+    _splitTailX = _splitTailY = 0; [self resetMouseCadence];
     if (_mouseConnected) [NSNotificationCenter.defaultCenter removeObserver:_mouseConnected];
     if (_mouseDisconnected) [NSNotificationCenter.defaultCenter removeObserver:_mouseDisconnected];
     _mouseConnected = _mouseDisconnected = nil;
