@@ -45,3 +45,7 @@ open build/TabRelay.app
 ```
 
 使用 `./build.command --dmg` 生成安装映像 `build/release/TabRelay.dmg`。
+
+## 许可证
+
+MIT，见 [LICENSE](LICENSE)。

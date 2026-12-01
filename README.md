@@ -45,3 +45,7 @@ open build/TabRelay.app
 ```
 
 Use `./build.command --dmg` to create the disk image at `build/release/TabRelay.dmg`.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
