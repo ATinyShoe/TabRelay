@@ -142,7 +142,7 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *context) 
     NSMenu *_pointerSettingsMenu;
     NSButton *_quitCapture, *_backToMac;
     NSTextField *_sendingLabel, *_destination, *_captureHint, *_deviceFeedback;
-    NSMenuItem *_menuToggle, *_menuClose, *_menuQuit, *_menuSettings, *_menuLegacyMouse, *_menuSmooth, *_menuLowLatency;
+    NSMenuItem *_menuToggle, *_menuClose, *_menuQuit, *_menuSettings, *_menuLegacyMouse, *_menuSmooth, *_menuLowLatency, *_menuRateCap;
     Shortcut *_binding;
     PointerCapture *_pointer;
     NSTimer *_feedbackTimer;
@@ -223,6 +223,8 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *context) 
     _menuSmooth.state = _pointer.smoothMovement ? NSControlStateValueOn : NSControlStateValueOff;
     _menuLowLatency = [self add:AppText(@"Low latency pointer") action:@selector(toggleLowLatency:) key:@"" to:_pointerSettingsMenu];
     _menuLowLatency.state = _pointer.lowLatency ? NSControlStateValueOn : NSControlStateValueOff;
+    _menuRateCap = [self add:AppText(@"Limit pointer to 60 Hz") action:@selector(toggleRateCap:) key:@"" to:_pointerSettingsMenu];
+    _menuRateCap.state = _pointer.pointerRateCap > 0 ? NSControlStateValueOn : NSControlStateValueOff;
     _menuLegacyMouse = [self add:AppText(@"8-bit mouse compatibility") action:@selector(toggleLegacyMouse:) key:@"" to:_pointerSettingsMenu];
     _menuLegacyMouse.state = _link.legacyMouseReports ? NSControlStateValueOn : NSControlStateValueOff;
     [menu addItem:NSMenuItem.separatorItem];
@@ -321,6 +323,11 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *context) 
     else _deviceFeedback.stringValue = AppText(@"System pointer");
     _deviceFeedback.stringValue = [NSString stringWithFormat:AppText(@"%@ · %d-bit"),
         _deviceFeedback.stringValue, _link.wideMouseReports ? 16 : 8];
+}
+- (void)toggleRateCap:(NSMenuItem *)sender {
+    _pointer.pointerRateCap = _pointer.pointerRateCap > 0 ? 0 : 60;
+    sender.state = _pointer.pointerRateCap > 0 ? NSControlStateValueOn : NSControlStateValueOff;
+    [_prefs setInteger:_pointer.pointerRateCap forKey:@"PointerRateCap"];
 }
 - (void)toggleLowLatency:(NSMenuItem *)sender {
     _pointer.lowLatency = !_pointer.lowLatency;
@@ -453,6 +460,7 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *context) 
     _link.legacyMouseReports = legacyMouseForAddress(defaults,[defaults stringForKey:@"SelectedTablet"]);
     _pointer.smoothMovement = [NSUserDefaults.standardUserDefaults boolForKey:@"SmoothPointerMovement"];
     _pointer.lowLatency = [NSUserDefaults.standardUserDefaults boolForKey:@"LowLatencyPointer"];
+    _pointer.pointerRateCap = [NSUserDefaults.standardUserDefaults integerForKey:@"PointerRateCap"];
     NSInteger sensitivity = [NSUserDefaults.standardUserDefaults integerForKey:@"TrackpadSensitivity"];
     if (sensitivity >= 1 && sensitivity <= 3) _pointer.trackpadSensitivity = sensitivity;
     [self loadMouseIntervals:NSUserDefaults.standardUserDefaults];

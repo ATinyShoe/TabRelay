@@ -45,7 +45,6 @@ static CGEventRef earlyPointerMove(CGEventTapProxy proxy, CGEventType type, CGEv
     NSTimeInterval _nextMotionTime;
     NSTimeInterval _lastMotionWriteTime;
     NSTimer *_motionTimer;
-    NSTimer *_keepAlive;
     NSTimeInterval _scheduledMotionTime;
     BOOL _rawSplitPending;
     NSTimeInterval _previousMouseTime, _previousMouseGap, _splitTailDue;
@@ -94,7 +93,6 @@ static CGEventRef earlyPointerMove(CGEventTapProxy proxy, CGEventType type, CGEv
     _previousCoalescing = NSEvent.isMouseCoalescingEnabled;
     NSEvent.mouseCoalescingEnabled = NO;
     [NSCursor hide]; _active = YES;
-    [self startKeepAlive];
     _window = window;
     _lastMoveStamp = 0; _nextMotionTime = 0; _lastSampleTime = 0; _spreadSample = NO;
     _lastContactEndTime = 0;
@@ -370,27 +368,6 @@ static int clampAxis(double value, int low, int high) { return (int)fmax(low,fmi
     }];
     [NSRunLoop.mainRunLoop addTimer:_motionTimer forMode:NSRunLoopCommonModes];
 }
-- (void)setLowLatency:(BOOL)lowLatency {
-    _lowLatency = lowLatency;
-    if (_active) [self startKeepAlive];
-}
-- (void)startKeepAlive {
-    [_keepAlive invalidate]; _keepAlive = nil;
-    if (!_active || !self.lowLatency) return;
-    __weak PointerCapture *weakSelf = self;
-    _keepAlive = [NSTimer timerWithTimeInterval:0.02 repeats:YES block:^(NSTimer *timer) {
-        PointerCapture *capture = weakSelf;
-        if (!capture || timer != capture->_keepAlive || !capture->_active || capture->_flushingMotion) return;
-        // Never compete with real motion: a keep-alive packet in flight would delay the first
-        // sample of a new stroke by a full connection event.
-        if ([capture largestPendingAxis] >= 1) return;
-        // A steady trickle of empty reports keeps the ACL out of sniff mode, so the first real
-        // movement does not have to wait for the link to wake up. Use the queued writer: a busy
-        // synchronous write would look like a transport failure and drop the connection.
-        if (capture.tryMotion) capture.tryMotion([capture reportWithX:0 y:0 wheel:0 pan:0]);
-    }];
-    [NSRunLoop.mainRunLoop addTimer:_keepAlive forMode:NSRunLoopCommonModes];
-}
 - (double)largestPendingAxis {
     return fmax(fmax(fabs(_dx),fabs(_dy)),fmax(fabs(_wheel),fabs(_pan)));
 }
@@ -398,14 +375,21 @@ static int clampAxis(double value, int low, int high) { return (int)fmax(low,fmi
     if (!_active || _flushingMotion) return;
     if (self.lowLatency) {
         // Every queued sample leaves as soon as the transport accepts it: no report pacing,
-        // no delayed split tail, no deliberate spreading across frames.
-        _nextMotionTime = 0;
+        // no delayed split tail, no deliberate spreading. An optional rate cap stops us from
+        // outrunning the link, which would only queue packets the host renders late.
         _spreadSample = NO;
+        NSTimeInterval now = [self motionTime];
+        if (self.pointerRateCap > 0 && _lastMotionWriteTime > 0 &&
+            ([self largestPendingAxis] >= 1 || _splitTailX || _splitTailY)) {
+            NSTimeInterval due = _lastMotionWriteTime + 1.0 / self.pointerRateCap;
+            if (now < due) { [self scheduleMotionIn:due - now]; return; }
+        }
+        _nextMotionTime = 0;
         while (_splitTailX || _splitTailY) { if (![self flushSplitTail:NO]) return; }
         while ([self largestPendingAxis] >= 1) {
             if (![self flushPending:NO spread:NO]) return;
         }
-        _lastMotionWriteTime = [self motionTime];
+        _lastMotionWriteTime = now;
         return;
     }
     if (_splitTailX || _splitTailY) {
@@ -566,7 +550,6 @@ static int clampAxis(double value, int low, int high) { return (int)fmax(low,fmi
     // Settle an already-started split while the current host still owns input.
     if (self.send) [self flushSplitTail:YES];
     _active = NO; _window = nil;
-    [_keepAlive invalidate]; _keepAlive = nil;
     _splitTailX = _splitTailY = 0; [self resetMouseCadence];
     if (_mouseConnected) [NSNotificationCenter.defaultCenter removeObserver:_mouseConnected];
     if (_mouseDisconnected) [NSNotificationCenter.defaultCenter removeObserver:_mouseDisconnected];

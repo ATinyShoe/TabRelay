@@ -13,6 +13,7 @@ typedef NS_ENUM(NSInteger, PointerSource) {
 @property(nonatomic, copy) BOOL (^usesWideMouseReports)(void);
 @property(nonatomic) BOOL shareMouse, shareTrackpad, rawMouseMovement, trackpadContacts;
 @property(nonatomic) BOOL lowLatency;
+@property(nonatomic) NSInteger pointerRateCap;
 @property(nonatomic, copy) void (^onMiddleClick)(void);
 @property(nonatomic, readonly) PointerSource activeSource;
 @property(nonatomic, copy) void (^sourceChanged)(void);
