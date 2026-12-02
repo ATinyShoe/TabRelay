@@ -234,6 +234,9 @@ static CGEventRef earlyPointerMove(CGEventTapProxy proxy, CGEventType type, CGEv
         GCMouse *device = weakMouse;
         if (!capture || !device || [capture->_observedMice objectForKey:device] != registration ||
             !capture.hasPointerFocus || !(x || y) || !isfinite(x) || !isfinite(y)) return;
+        // The pointer source follows the preference: with raw movement off the system pointer owns
+        // every device, so a raw sample must not claim the source back.
+        if (!capture.rawMouseMovement) return;
         NSTimeInterval now = [capture motionTime];
         if (capture->_rawMouse != device) {
             if (capture->_mouseButtons || capture->_trackpadButtons) return; // Keep one owner until release.
