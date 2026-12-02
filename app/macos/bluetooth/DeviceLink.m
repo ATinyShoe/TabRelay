@@ -321,7 +321,7 @@ static id child(IOBluetoothSDPDataElement *element, NSUInteger index) {
         if (!_motionPackets[1-slot]) {
             // There may be no completion to wake the writer when the very first write was refused.
             __weak DeviceLink *weakSelf = self;
-            _queueRetry = [NSTimer timerWithTimeInterval:0.008 repeats:NO block:^(NSTimer *timer) {
+            _queueRetry = [NSTimer timerWithTimeInterval:0.002 repeats:NO block:^(NSTimer *timer) {
                 DeviceLink *link = weakSelf;
                 if (link && timer == link->_queueRetry) [link wakeMotionWriter];
             }];

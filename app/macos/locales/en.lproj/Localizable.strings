@@ -138,3 +138,4 @@
 "Mac key" = "Mac key";
 "Device action" = "Device action";
 "The device is paired without a keyboard service. Unpair it on the device, then pair again from TabRelay." = "The device is paired without a keyboard service. Unpair it on the device, then pair again from TabRelay.";
+"Low latency pointer" = "Low latency pointer";

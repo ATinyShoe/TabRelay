@@ -46,7 +46,7 @@ static void registerInputDefaults(NSUserDefaults *defaults) {
         @"TrackpadContacts":@(!source || source.integerValue == PointerSourceTrackpad),
         @"MapCommandToControl":@YES, @"CommandMHome":@YES,
         @"MiddleClickBack":@YES, @"ThreeFingerNavigation":@NO,
-        @"SmoothPointerMovement":@YES}];
+        @"SmoothPointerMovement":@YES, @"LowLatencyPointer":@YES}];
 }
 static NSString *twoFingerBackMode(NSUserDefaults *defaults) {
     NSString *mode = [defaults stringForKey:@"TwoFingerBackMode"];
@@ -142,7 +142,7 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *context) 
     NSMenu *_pointerSettingsMenu;
     NSButton *_quitCapture, *_backToMac;
     NSTextField *_sendingLabel, *_destination, *_captureHint, *_deviceFeedback;
-    NSMenuItem *_menuToggle, *_menuClose, *_menuQuit, *_menuSettings, *_menuLegacyMouse, *_menuSmooth;
+    NSMenuItem *_menuToggle, *_menuClose, *_menuQuit, *_menuSettings, *_menuLegacyMouse, *_menuSmooth, *_menuLowLatency;
     Shortcut *_binding;
     PointerCapture *_pointer;
     NSTimer *_feedbackTimer;
@@ -221,6 +221,8 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *context) 
     options.submenu = _pointerSettingsMenu;
     _menuSmooth = [self add:AppText(@"Smooth pointer movement") action:@selector(toggleSmoothing:) key:@"" to:_pointerSettingsMenu];
     _menuSmooth.state = _pointer.smoothMovement ? NSControlStateValueOn : NSControlStateValueOff;
+    _menuLowLatency = [self add:AppText(@"Low latency pointer") action:@selector(toggleLowLatency:) key:@"" to:_pointerSettingsMenu];
+    _menuLowLatency.state = _pointer.lowLatency ? NSControlStateValueOn : NSControlStateValueOff;
     _menuLegacyMouse = [self add:AppText(@"8-bit mouse compatibility") action:@selector(toggleLegacyMouse:) key:@"" to:_pointerSettingsMenu];
     _menuLegacyMouse.state = _link.legacyMouseReports ? NSControlStateValueOn : NSControlStateValueOff;
     [menu addItem:NSMenuItem.separatorItem];
@@ -319,6 +321,11 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *context) 
     else _deviceFeedback.stringValue = AppText(@"System pointer");
     _deviceFeedback.stringValue = [NSString stringWithFormat:AppText(@"%@ · %d-bit"),
         _deviceFeedback.stringValue, _link.wideMouseReports ? 16 : 8];
+}
+- (void)toggleLowLatency:(NSMenuItem *)sender {
+    _pointer.lowLatency = !_pointer.lowLatency;
+    sender.state = _pointer.lowLatency ? NSControlStateValueOn : NSControlStateValueOff;
+    [_prefs setBool:_pointer.lowLatency forKey:@"LowLatencyPointer"];
 }
 - (void)toggleSmoothing:(NSMenuItem *)sender {
     _pointer.smoothMovement = !_pointer.smoothMovement;
@@ -445,6 +452,7 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *context) 
     _link = [DeviceLink new]; _keyboard = [MappedKeyboard new]; _mappingEditor = [MappingEditor new]; _pointer = [PointerCapture new];
     _link.legacyMouseReports = legacyMouseForAddress(defaults,[defaults stringForKey:@"SelectedTablet"]);
     _pointer.smoothMovement = [NSUserDefaults.standardUserDefaults boolForKey:@"SmoothPointerMovement"];
+    _pointer.lowLatency = [NSUserDefaults.standardUserDefaults boolForKey:@"LowLatencyPointer"];
     NSInteger sensitivity = [NSUserDefaults.standardUserDefaults integerForKey:@"TrackpadSensitivity"];
     if (sensitivity >= 1 && sensitivity <= 3) _pointer.trackpadSensitivity = sensitivity;
     [self loadMouseIntervals:NSUserDefaults.standardUserDefaults];

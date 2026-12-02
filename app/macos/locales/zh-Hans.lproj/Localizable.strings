@@ -138,3 +138,4 @@
 "Mac key" = "Mac 按键";
 "Device action" = "设备动作";
 "The device is paired without a keyboard service. Unpair it on the device, then pair again from TabRelay." = "设备已配对，但没有键盘服务。请在手机上取消配对，再从 TabRelay 点「配对新设备」重新配对。";
+"Low latency pointer" = "低延迟指针";

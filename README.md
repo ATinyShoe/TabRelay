@@ -10,7 +10,7 @@ TabRelay is a tool for the Mac: it lends your Mac’s keyboard, trackpad, and mo
 
 > **macOS only, for now.** If enough people use it and ask for it, a Windows version is on the table.
 
-**[Download for Mac (.dmg)](https://github.com/ATinyShoe/TabRelay/releases/download/v1.0.4/TabRelay.dmg)** · macOS 13 or later · Apple silicon and Intel
+**[Download for Mac (.dmg)](https://github.com/ATinyShoe/TabRelay/releases/download/v1.0.5/TabRelay.dmg)** · macOS 13 or later · Apple silicon and Intel
 
 If it saves you the ¥38, a [star](https://github.com/ATinyShoe/TabRelay) goes a long way.
 
