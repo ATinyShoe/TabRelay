@@ -282,6 +282,9 @@ int main(void) {
         [direct moveTrackpadByX:12 y:4];
         check(reports.count==2 && ((const int8_t *)reports.lastObject.bytes)[1]==24,
               @"default 2x contact sensitivity scales each sample exactly once");
+        [direct consume:move(3008500000,12,4)];
+        check(direct.activeSource == PointerSourceTrackpad && reports.count == 2,
+              @"the trackpad's own system copy does not flip the source during a contact");
         [direct endTrackpadContactAtTime:3.010];
         [direct consume:touchMove(3009000000,12,4)];
         check(direct.activeSource == PointerSourceSystem && reports.count == 2,

@@ -438,6 +438,10 @@ static int clampAxis(double value, int low, int high) { return (int)fmax(low,fmi
     BOOL touch = event.subtype == NSEventSubtypeTouch;
     if (touch ? !_shareTrackpad : !_shareMouse) return;
     if (touch && _trackpadContacts && (_inContact || (event.timestamp > 0 && event.timestamp <= _lastContactEndTime))) return;
+    // The trackpad reports its travel twice: as contact samples and as ordinary pointer moves.
+    // While a contact is down the contact path owns the pointer, so the system copy would only
+    // flip the source back to the system pointer between two samples.
+    if (!touch && _trackpadContacts && _inContact && !_rawMouse) return;
     // The process tap and AppKit can both deliver the same move. Whichever arrives first wins.
     // Event time comes from the same Quartz event on both paths.
     uint64_t stamp = event.CGEvent ? CGEventGetTimestamp(event.CGEvent) : 0;
