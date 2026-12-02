@@ -2,15 +2,17 @@
 
 # TabRelay
 
-(I was using [KeyPad](https://toolbunch.com/) to forward my Mac’s keyboard to my tablet, fired up DroidDeck, and played [*MiSide*](https://store.steampowered.com/app/2527500/MiSide/?l=english). Everything went fine — until three days later, when KeyPad asked me for ¥38. So I spent two days writing a replacement for myself.)
-
 [简体中文](README.zh-CN.md)
+
+(Lent my Mac’s keyboard to a tablet with [KeyPad](https://toolbunch.com/) and played [*MiSide*](https://store.steampowered.com/app/2527500/MiSide/?l=english) for three days. On day four it asked for ¥38 — so I spent two days writing a free one.)
 
 TabRelay is a tool for the Mac: it lends your Mac’s keyboard, trackpad, and mouse to your phone or tablet over Bluetooth. Press one shortcut to switch over, and press it again to come back.
 
 > **macOS only, for now.** If enough people use it and ask for it, a Windows version is on the table.
 
 **[Download for Mac (.dmg)](https://github.com/ATinyShoe/TabRelay/releases/download/v1.0.1/TabRelay.dmg)** · macOS 13 or later · Apple silicon and Intel
+
+If it saves you the ¥38, a [star](https://github.com/ATinyShoe/TabRelay) goes a long way.
 
 ## Install
 

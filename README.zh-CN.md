@@ -2,15 +2,17 @@
 
 # TabRelay
 
-（我原本用 [KeyPad](https://toolbunch.com/) 把 Mac 的键盘转发到平板上，打开 DroidDeck，玩[《米塔 MiSide》](https://store.steampowered.com/app/2527500/MiSide/?l=schinese)。一切顺利，直到三天后 KeyPad 找我要 38 元，于是我花了两天，给自己做了个自用的平替。）
-
 [English](README.md)
+
+（用 [KeyPad](https://toolbunch.com/) 把 Mac 键盘借给平板，打了三天[《米塔 MiSide》](https://store.steampowered.com/app/2527500/MiSide/?l=schinese)，第四天它张口就要 38 块。于是我花两天，写了个免费的。）
 
 TabRelay 是给 Mac 用的工具：把 Mac 的键盘、触控板和鼠标通过蓝牙借给手机或平板。按一次快捷键切过去，再按一次回到 Mac。
 
 > **目前只支持 macOS。** 如果之后用的人多、确实有需求，会考虑开发 Windows 版。
 
 **[下载 Mac 版（DMG）](https://github.com/ATinyShoe/TabRelay/releases/download/v1.0.1/TabRelay.dmg)** · macOS 13 或更高版本 · 支持 Apple 芯片和 Intel
+
+如果它替你省下了那 38 块，[点个 Star](https://github.com/ATinyShoe/TabRelay) —— 这对我很重要。
 
 ## 安装
 
