@@ -10,7 +10,7 @@ TabRelay 是给 Mac 用的工具：把 Mac 的键盘、触控板和鼠标通过�
 
 > **目前只支持 macOS。** 如果之后用的人多、确实有需求，会考虑开发 Windows 版。
 
-**[下载 Mac 版（DMG）](https://github.com/ATinyShoe/TabRelay/releases/download/v1.0.2/TabRelay.dmg)** · macOS 13 或更高版本 · 支持 Apple 芯片和 Intel
+**[下载 Mac 版（DMG）](https://github.com/ATinyShoe/TabRelay/releases/download/v1.0.3/TabRelay.dmg)** · macOS 13 或更高版本 · 支持 Apple 芯片和 Intel
 
 如果它替你省下了那 38 块，[点个 Star](https://github.com/ATinyShoe/TabRelay) —— 这对我很重要。
 

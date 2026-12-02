@@ -145,6 +145,7 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *context) 
     NSMenuItem *_menuToggle, *_menuClose, *_menuQuit, *_menuSettings, *_menuLegacyMouse, *_menuSmooth;
     Shortcut *_binding;
     PointerCapture *_pointer;
+    NSTimer *_feedbackTimer;
     NSSet<NSString *> *_beforePairing;
     NSString *_pairingMacName;
     NSString *_shortcutMessage;
@@ -470,7 +471,20 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *context) 
         dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf refresh:nil]; });
         return YES;
     };
-    _pointer.sourceChanged = ^{ [weakSelf updatePointerFeedback]; };
+    // The raw-mouse and system-pointer sources can trade the pointer many times a second while
+    // the trackpad drives the system pointer, so only display a source that has settled.
+    _pointer.sourceChanged = ^{
+        App *app = weakSelf;
+        if (!app) return;
+        [app->_feedbackTimer invalidate];
+        app->_feedbackTimer = [NSTimer scheduledTimerWithTimeInterval:0.25 repeats:NO block:^(NSTimer *timer) {
+            App *owner = weakSelf;
+            if (owner && timer == owner->_feedbackTimer) {
+                owner->_feedbackTimer = nil;
+                [owner updatePointerFeedback];
+            }
+        }];
+    };
     _pointer.usesWideMouseReports = ^BOOL{ App *app = weakSelf; return app && app->_link.wideMouseReports; };
     _pointer.tryMotion = ^BOOL(NSData *report){ App *app = weakSelf; return app && [app->_link tryPointerMotion:report]; };
     _link.motionWritable = ^{ App *app = weakSelf; if (app) [app->_pointer flushMotion]; };
@@ -738,7 +752,7 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *context) 
 }
 - (void)quit:(id)sender { [NSApp terminate:nil]; }
 - (void)applicationWillTerminate:(NSNotification *)note {
-    _exiting = YES; [_settings invalidate]; [self leave:NO]; [_link stop];
+    _exiting = YES; [_settings invalidate]; [_feedbackTimer invalidate]; [self leave:NO]; [_link stop];
     if (_hotkey) UnregisterEventHotKey(_hotkey);
     if (_handler) RemoveEventHandler(_handler);
     if (_monitor) [NSEvent removeMonitor:_monitor];
