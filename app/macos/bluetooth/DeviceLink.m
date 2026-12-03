@@ -4,6 +4,8 @@
 #import <os/log.h>
 
 enum { ControlPSM = 0x11, InterruptPSM = 0x13, MotionSlots = 2 };
+static const NSTimeInterval channelRetryDelays[] = {1, 3, 6};
+static const NSTimeInterval requestTimeout = 30;
 static NSData *packet(uint8_t header, NSData *payload) {
     NSMutableData *data = [NSMutableData dataWithBytes:&header length:1];
     if (payload) [data appendData:payload];
@@ -20,6 +22,24 @@ static id child(IOBluetoothSDPDataElement *element, NSUInteger index) {
     return index < values.count ? values[index] : nil;
 }
 
+// Enable the connection trace for a single launch with -TabRelayLinkDebug YES.
+static void LinkLog(NSString *format, ...) {
+    if (!NSBundle.mainBundle.bundleIdentifier || ![NSUserDefaults.standardUserDefaults boolForKey:@"TabRelayLinkDebug"]) return;
+    static BOOL started = NO;
+    va_list args; va_start(args, format);
+    NSString *line = [[NSString alloc] initWithFormat:format arguments:args];
+    va_end(args);
+    NSString *stamped = [NSString stringWithFormat:@"%.3f %@\n", NSProcessInfo.processInfo.systemUptime, line];
+    NSData *data = [stamped dataUsingEncoding:NSUTF8StringEncoding];
+    NSFileHandle *file = [NSFileHandle fileHandleForWritingAtPath:@"/tmp/tabrelay-link.log"];
+    if (!file || !started) {
+        started = YES;
+        [stamped writeToFile:@"/tmp/tabrelay-link.log" atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        return;
+    }
+    @try { [file seekToEndOfFile]; [file writeData:data]; } @finally { [file closeFile]; }
+}
+
 @implementation DeviceLink {
     IOBluetoothSDPServiceRecord *_record;
     IOBluetoothUserNotification *_controlListener, *_interruptListener;
@@ -27,6 +47,8 @@ static id child(IOBluetoothSDPDataElement *element, NSUInteger index) {
     BOOL _controlOpen, _interruptOpen;
     BluetoothL2CAPPSM _openingPSM;
     NSTimer *_timeout;
+    NSTimer *_requestTimer, *_channelRetry;
+    NSUInteger _retryCount;
     IOBluetoothUserNotification *_resetListener;
     BOOL _canRecoverStaleConnection, _waitingForBaseband, _recoveredOnce;
     NSData *_lastReport, *_motionPackets[MotionSlots];
@@ -45,7 +67,7 @@ static id child(IOBluetoothSDPDataElement *element, NSUInteger index) {
 - (BOOL)published { return _record != nil; }
 - (BOOL)channelsOpen { return _controlOpen && _interruptOpen; }
 - (BOOL)ready { return self.channelsOpen && _target.isPaired; }
-- (BOOL)connecting { return (_waitingForBaseband || _resetListener || _control || _interrupt) && !self.ready; }
+- (BOOL)connecting { return (_requestTimer || _waitingForBaseband || _resetListener || _control || _interrupt) && !self.ready; }
 - (NSString *)status { return _status ? _status() : AppText(@"Pair a device to get started, or refresh to select a paired device."); }
 - (void)noteText:(NSString *(^)(void))status {
     _status = [status copy];
@@ -58,6 +80,7 @@ static id child(IOBluetoothSDPDataElement *element, NSUInteger index) {
     [self noteText:^{ return ioFailure(AppText(key),code); }];
 }
 - (BOOL)publish {
+    LinkLog(@"publish: power=%d record=%d", (int)IOBluetoothHostController.defaultController.powerState, (int)(_record != nil));
     if (_record) return YES;
     if (!IOBluetoothHostController.defaultController.powerState) {
         [self note:@"Turn on Bluetooth and allow TabRelay to use it, then try again."];
@@ -69,6 +92,7 @@ static id child(IOBluetoothSDPDataElement *element, NSUInteger index) {
     if (!_controlListener || !_interruptListener) {
         [self stop]; [self note:@"Could not listen for HID connections. Check Bluetooth permissions."]; return NO;
     }
+    LinkLog(@"publish: listeners ctrl=%d intr=%d", (int)(_controlListener != nil), (int)(_interruptListener != nil));
     _record = [IOBluetoothSDPServiceRecord publishedServiceRecordWithDictionary:KeyboardServiceDictionary(self.legacyMouseReports)];
     if (!_record) {
         [self stop];
@@ -83,6 +107,7 @@ static id child(IOBluetoothSDPDataElement *element, NSUInteger index) {
         [self noteText:^{ return [NSString stringWithFormat:AppText(@"HID channels unavailable (control %u, input %@). Quit any other Bluetooth keyboard apps and try again."), actualControl, actualInterrupt ?: AppText(@"unknown")]; }];
         return NO;
     }
+    LinkLog(@"publish: record ok");
     os_log(OS_LOG_DEFAULT, "TabRelay HID listening for control and input");
     [self note:@"Keyboard service ready. Choose a paired device or pair a new one."];
     return YES;
@@ -92,6 +117,7 @@ static id child(IOBluetoothSDPDataElement *element, NSUInteger index) {
         withPSM:psm direction:kIOBluetoothUserNotificationChannelDirectionIncoming];
 }
 - (void)selectTarget:(IOBluetoothDevice *)device {
+    LinkLog(@"selectTarget: %@ paired=%d connected=%d", device.addressString, (int)device.isPaired, (int)device.isConnected);
     if ([_target.addressString isEqual:device.addressString]) return;
     [self disconnect]; _target = device; _recoveredOnce = NO;
     if (device) {
@@ -99,7 +125,16 @@ static id child(IOBluetoothSDPDataElement *element, NSUInteger index) {
         [self noteText:^{ return [NSString stringWithFormat:AppText(@"%@ selected. Ready to connect."),name]; }];
     } else [self note:@"Choose a paired device."];
 }
+- (void)finishRequest {
+    [_requestTimer invalidate]; _requestTimer = nil;
+    [_channelRetry invalidate]; _channelRetry = nil;
+    _retryCount = 0;
+}
 - (void)disconnect {
+    [self finishRequest];
+    [self closeChannels];
+}
+- (void)closeChannels {
     if (_control || _interrupt)
         os_log(OS_LOG_DEFAULT, "TabRelay HID closing channels: controlOpen=%d inputOpen=%d", _controlOpen, _interruptOpen);
     [_timeout invalidate]; _timeout = nil;
@@ -127,31 +162,35 @@ static id child(IOBluetoothSDPDataElement *element, NSUInteger index) {
 }
 - (void)armTimeout {
     [_timeout invalidate];
-    _timeout = [NSTimer scheduledTimerWithTimeInterval:_canRecoverStaleConnection ? 5 : 18 repeats:NO block:^(NSTimer *timer) {
-        // The host is here but never opened the HID channels. Recover a stale ACL once; after
-        // that the only explanation left is an SDP cache without our keyboard service.
+    _timeout = [NSTimer scheduledTimerWithTimeInterval:_canRecoverStaleConnection ? 10 : 18 repeats:NO block:^(NSTimer *timer) {
+        if (timer != self->_timeout) return;
+        LinkLog(@"timeout: paired=%d connected=%d ctrlOpen=%d intrOpen=%d recover=%d recovered=%d published=%d",
+               (int)self->_target.isPaired, (int)self->_target.isConnected, (int)self->_controlOpen,
+               (int)self->_interruptOpen, (int)self->_canRecoverStaleConnection, (int)self->_recoveredOnce,
+               (int)(self->_record != nil));
+        // Only refresh an already-connected ACL once, after giving the first open time to finish.
         BOOL waiting = self->_target.isPaired && self->_target.isConnected && !self->_controlOpen && !self->_interruptOpen;
         if (self->_canRecoverStaleConnection && !self->_recoveredOnce && waiting) {
             [self recoverStaleConnection];
             return;
         }
-        NSString *transport = self->_target.isConnected ? @"Bluetooth is connected" : @"Bluetooth is disconnected";
-        NSString *missing = self->_controlOpen ? @"input channel" : @"control channel";
-        [self disconnect];
-        if (waiting) {
-            [self note:@"The device is paired without a keyboard service. Unpair it on the device, then pair again from TabRelay."];
-            return;
-        }
-        [self noteText:^{ return [NSString stringWithFormat:AppText(@"%@. The keyboard %@ is unavailable. Select your Mac in the device’s Bluetooth settings and try again."),AppText(transport),AppText(missing)]; }];
+        [self connectionTimedOut];
     }];
+}
+- (void)connectionTimedOut {
+    NSString *transport = _target.isConnected ? @"Bluetooth is connected" : @"Bluetooth is disconnected";
+    NSString *missing = _controlOpen ? @"input channel" : @"control channel";
+    [self disconnect];
+    [self noteText:^{ return [NSString stringWithFormat:AppText(@"%@. The keyboard %@ is unavailable. Select your Mac in the device’s Bluetooth settings and try again."),AppText(transport),AppText(missing)]; }];
 }
 - (void)recoverStaleConnection {
     _recoveredOnce = YES;
-    [self disconnect];
+    [self closeChannels];
     // A previously connected ACL can outlive this process's HID callbacks. Reconnect only
     // this peer, once per user request, and wait for macOS to report the old ACL down.
     _resetListener = [_target registerForDisconnectNotification:self selector:@selector(basebandClosed:device:)];
     if (!_resetListener) {
+        [self disconnect];
         [self note:@"Could not refresh the Bluetooth connection."];
         return;
     }
@@ -167,12 +206,14 @@ static id child(IOBluetoothSDPDataElement *element, NSUInteger index) {
 }
 - (void)basebandClosed:(IOBluetoothUserNotification *)notification device:(IOBluetoothDevice *)device {
     if (!notification || notification != _resetListener || ![device.addressString isEqual:_target.addressString]) return;
+    LinkLog(@"basebandClosed");
     [_resetListener unregister]; _resetListener = nil;
     if (!_record || !_target.isPaired || self.ready) { [_timeout invalidate]; _timeout = nil; return; }
     [self armTimeout];
     if (!_control) [self openControlWhenConnected];
 }
 - (void)openControlWhenConnected {
+    LinkLog(@"openControlWhenConnected: connected=%d", (int)_target.isConnected);
     if (_target.isConnected) { [self openPSM:ControlPSM]; return; }
     // Begin L2CAP only after the baseband delegate reports that this process is connected.
     // Letting the L2CAP open implicitly bring up the radio link can lose its completion.
@@ -182,9 +223,11 @@ static id child(IOBluetoothSDPDataElement *element, NSUInteger index) {
 }
 - (void)connectionComplete:(IOBluetoothDevice *)device status:(IOReturn)result {
     if (!_waitingForBaseband || ![device.addressString isEqual:_target.addressString]) return;
+    LinkLog(@"connectionComplete: status=0x%x", (unsigned)result);
     _waitingForBaseband = NO;
-    if (_control || (_interrupt && result)) return;
+    if (_control) return;
     if (result || !_target.isPaired) {
+        if (_retryCount && _target.isPaired) { [self channelFailed:ControlPSM error:result]; return; }
         [self disconnect];
         [self noteFailure:@"Could not refresh the Bluetooth connection." code:result ?: kIOReturnNotPermitted];
         return;
@@ -193,8 +236,13 @@ static id child(IOBluetoothSDPDataElement *element, NSUInteger index) {
     [self openPSM:ControlPSM];
 }
 - (void)connect {
-    if (self.ready || !_record || _resetListener || _waitingForBaseband) return;
+    LinkLog(@"connect: paired=%d connected=%d control=%d interrupt=%d", (int)_target.isPaired, (int)_target.isConnected, (int)(_control != nil), (int)(_interrupt != nil));
+    if (self.ready || !_record || _requestTimer) return;
     if (!_target.isPaired) { [self note:@"Pair the device in Bluetooth settings, then refresh and select it."]; return; }
+    _recoveredOnce = NO;
+    _requestTimer = [NSTimer scheduledTimerWithTimeInterval:requestTimeout repeats:NO block:^(NSTimer *timer) {
+        if (timer == self->_requestTimer) [self connectionTimedOut];
+    }];
     if (!_control) {
         _canRecoverStaleConnection = !_interrupt && _target.isConnected;
         [self armTimeout]; [self note:@"Opening the control channel…"]; [self openControlWhenConnected];
@@ -202,24 +250,52 @@ static id child(IOBluetoothSDPDataElement *element, NSUInteger index) {
         [self armTimeout]; [self openPSM:InterruptPSM];
     }
 }
+- (void)channelFailed:(BluetoothL2CAPPSM)psm error:(IOReturn)error {
+    if (!_requestTimer || !_target.isPaired || error == kIOReturnNotPermitted || error == kIOReturnNotPrivileged) {
+        [self disconnect];
+        [self noteFailure:@"The device did not open the HID channel" code:error];
+        return;
+    }
+    BOOL control = psm == ControlPSM;
+    IOBluetoothL2CAPChannel *failed = control ? _control : _interrupt;
+    if (control) { _control = nil; _controlOpen = NO; }
+    else { _interrupt = nil; _interruptOpen = NO; }
+    [failed setDelegate:nil]; [failed closeChannel];
+
+    // Keep the other channel, the incoming listeners, and the original request deadline.
+    [_timeout invalidate]; _timeout = nil; _canRecoverStaleConnection = NO;
+    if (_channelRetry) return;
+    if (_retryCount < sizeof(channelRetryDelays) / sizeof(channelRetryDelays[0])) {
+        NSTimeInterval delay = channelRetryDelays[_retryCount++];
+        LinkLog(@"retry: psm=0x%x error=0x%x retry=%lu delay=%.0fs", (unsigned)psm, (unsigned)error, (unsigned long)_retryCount, delay);
+        _channelRetry = [NSTimer scheduledTimerWithTimeInterval:delay repeats:NO block:^(NSTimer *timer) {
+            if (timer != self->_channelRetry) return;
+            self->_channelRetry = nil;
+            if (!self->_target.isPaired) { [self connectionTimedOut]; return; }
+            if (!self->_control && !self->_waitingForBaseband) [self openControlWhenConnected];
+            else if (self->_controlOpen && !self->_interrupt) [self openPSM:InterruptPSM];
+        }];
+    }
+    [self note:@"Waiting for the device. You can select your Mac in its Bluetooth settings."];
+}
 - (void)openPSM:(BluetoothL2CAPPSM)psm {
     IOBluetoothL2CAPChannel *channel = nil;
+    NSTimer *request = _requestTimer;
     _openingPSM = psm;
+    LinkLog(@"openPSM: psm=0x%x", (unsigned)psm);
     IOReturn err = [_target openL2CAPChannelAsync:&channel withPSM:psm delegate:self];
     _openingPSM = 0;
     IOBluetoothL2CAPChannel *current = psm == ControlPSM ? _control : _interrupt;
+    LinkLog(@"openPSM: psm=0x%x err=0x%x channel=%d", (unsigned)psm, (unsigned)err, (int)(channel != nil));
+    if (request != _requestTimer) {
+        // Cancellation, device selection or an incoming pair may finish the request during open.
+        if (channel && !sameChannel(channel,current)) { [channel setDelegate:nil]; [channel closeChannel]; }
+        return;
+    }
     if (err || !channel) {
         // An incoming connection can win while the outgoing request is inside IOBluetooth.
         if (current && (psm == ControlPSM ? _controlOpen : _interruptOpen)) return;
-        BOOL idle = !_controlOpen && !_interruptOpen;
-        [self disconnect];
-        if (_target.isPaired && _target.isConnected && idle) {
-            // A connected host that refuses our dial has to dial us instead, which it only does
-            // when its SDP cache lists the keyboard service.
-            [self note:@"The device is paired without a keyboard service. Unpair it on the device, then pair again from TabRelay."];
-            return;
-        }
-        [self noteFailure:@"The device declined the HID connection" code:err]; return;
+        [self channelFailed:psm error:err ?: kIOReturnError]; return;
     }
     if (current && !sameChannel(current, channel)) {
         [channel setDelegate:nil]; [channel closeChannel]; return;
@@ -227,6 +303,7 @@ static id child(IOBluetoothSDPDataElement *element, NSUInteger index) {
     if (psm == ControlPSM) _control = channel; else _interrupt = channel;
 }
 - (void)incoming:(IOBluetoothUserNotification *)notification channel:(IOBluetoothL2CAPChannel *)channel {
+    LinkLog(@"incoming: psm=0x%x from=%@", (unsigned)channel.PSM, channel.device.addressString);
     BOOL selected = [channel.device.addressString isEqual:_target.addressString];
     BOOL paired = selected ? _target.isPaired : channel.device.isPaired;
     os_log(OS_LOG_DEFAULT, "TabRelay HID incoming psm=%u selected=%d paired=%d published=%d",
@@ -260,14 +337,17 @@ static id child(IOBluetoothSDPDataElement *element, NSUInteger index) {
         return;
     }
     if (!sameChannel(channel, _control) && !sameChannel(channel, _interrupt)) return;
-    if (err) { [self disconnect]; [self noteFailure:@"The device did not open the HID channel" code:err]; return; }
+    if (sameChannel(channel,_control) ? _controlOpen : _interruptOpen) return;
+    LinkLog(@"channelOpenComplete: psm=0x%x err=0x%x", (unsigned)channel.PSM, (unsigned)err);
+    if (err) { [self channelFailed:channel.PSM error:err]; return; }
     if (sameChannel(channel, _control)) _controlOpen = YES; else _interruptOpen = YES;
+    [self updateChannels];
     if (sameChannel(channel, _control) && !channel.isIncoming && !_interrupt) [self openPSM:InterruptPSM];
-    if (_control || _interrupt) [self updateChannels];
 }
 - (void)updateChannels {
     _canRecoverStaleConnection = NO;
     if (self.ready) {
+        [self finishRequest];
         _waitingForBaseband = NO; _recoveredOnce = NO;
         [_resetListener unregister]; _resetListener = nil;
         [_timeout invalidate]; _timeout = nil;
@@ -280,6 +360,7 @@ static id child(IOBluetoothSDPDataElement *element, NSUInteger index) {
 }
 - (void)l2capChannelClosed:(IOBluetoothL2CAPChannel *)channel {
     if (!sameChannel(channel, _interrupt) && !sameChannel(channel, _control)) return;
+    if (_requestTimer) { [self channelFailed:channel.PSM error:kIOReturnNotOpen]; return; }
     [self disconnect]; [self note:@"Device disconnected. Input returned to your Mac."];
 }
 - (BOOL)write:(NSData *)data to:(IOBluetoothL2CAPChannel *)channel {

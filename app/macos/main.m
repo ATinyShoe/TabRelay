@@ -515,8 +515,7 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *context) 
     _sleepObserver = [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceWillSleepNotification
         object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n){ [weakSelf sleeping]; }];
     [self refresh:nil];
-    // Publish unconditionally: a host that pairs while the keyboard service is absent caches an
-    // SDP record without it and will never open the HID channels.
+    // Advertise keyboard support even before a paired device is selected.
     [_link publish];
     [self update]; [self show:nil];
 }

@@ -4,6 +4,8 @@
 
 // Exercise the actual HIDP handlers without radio hardware.
 @interface DeviceLink (TestCallbacks)
+- (void)l2capChannelOpenComplete:(IOBluetoothL2CAPChannel *)channel status:(IOReturn)error;
+- (void)l2capChannelClosed:(IOBluetoothL2CAPChannel *)channel;
 - (void)l2capChannelWriteComplete:(IOBluetoothL2CAPChannel *)ch refcon:(void *)ref status:(IOReturn)err;
 - (void)l2capChannelQueueSpaceAvailable:(IOBluetoothL2CAPChannel *)channel;
 - (void)incoming:(id)notification channel:(IOBluetoothL2CAPChannel *)channel;
@@ -14,6 +16,8 @@
 @property(nonatomic) BOOL unpaired;
 @property(nonatomic,getter=isConnected) BOOL connected;
 @property(nonatomic) NSUInteger resets;
+@property(nonatomic) NSUInteger opens;
+@property(nonatomic) BluetoothL2CAPPSM lastPSM;
 @property(nonatomic,weak) id basebandDelegate;
 @property(nonatomic,strong) id pendingChannel;
 @property(nonatomic,copy) void (^duringOpen)(void);
@@ -26,6 +30,7 @@
 - (IOReturn)closeConnection { self.resets++; self.connected = NO; return kIOReturnSuccess; }
 - (IOReturn)openConnection:(id)delegate { self.basebandDelegate = delegate; return kIOReturnSuccess; }
 - (IOReturn)openL2CAPChannelAsync:(IOBluetoothL2CAPChannel **)outChannel withPSM:(BluetoothL2CAPPSM)psm delegate:(id)delegate {
+    self.opens++; self.lastPSM = psm;
     if (self.duringOpen) self.duringOpen();
     *outChannel = self.pendingChannel;
     return *outChannel ? kIOReturnSuccess : kIOReturnBusy;
@@ -41,6 +46,7 @@
 @property(nonatomic,strong) NSData *lastPacket;
 @end
 @implementation TestChannel
+- (BOOL)isIncoming { return NO; }
 - (IOReturn)writeAsync:(void *)data length:(UInt16)size refcon:(void *)ref {
     if (_asyncResult) return _asyncResult;
     self.writeToken = ref; self.lastPacket = [NSData dataWithBytes:data length:size]; return 0;
@@ -58,8 +64,65 @@ static TestChannel *channel(TestDevice *device, int psm, int ident) {
 static BOOL bytes(NSData *data, const uint8_t *expected, size_t size) {
     return data.length == size && memcmp(data.bytes,expected,size) == 0;
 }
+static void testChannelRetry(void) {
+    DeviceLink *link = [DeviceLink new];
+    [link setValue:[NSObject new] forKey:@"record"];
+    TestDevice *tablet = [TestDevice new]; tablet.addressString = @"paired";
+    [link selectTarget:(id)tablet];
+    TestChannel *failed = channel(tablet,0x11,10), *control = channel(tablet,0x11,11);
+    TestChannel *input = channel(tablet,0x13,12);
+    tablet.pendingChannel = failed; [link connect];
+    tablet.connected = YES;
+    [tablet.basebandDelegate connectionComplete:(id)tablet status:0];
+    NSTimer *originalDeadline = [link valueForKey:@"requestTimer"];
+    [link l2capChannelOpenComplete:(id)failed status:kIOReturnError];
+    NSTimer *retry = [link valueForKey:@"channelRetry"];
+    expect(failed.closed && retry.valid && link.connecting && tablet.resets == 0, @"a failed HID open keeps the paired link and user request");
+    tablet.pendingChannel = control; [retry fire];
+    for (int i=0; i<136; i++) [link l2capChannelOpenComplete:(id)failed status:kIOReturnError];
+    [link l2capChannelOpenComplete:(id)failed status:0]; [link l2capChannelClosed:(id)failed];
+    expect(tablet.opens == 2 && tablet.lastPSM == 0x11 && !control.closed && ![link valueForKey:@"channelRetry"], @"late callbacks cannot open input or abort the new attempt");
+    tablet.pendingChannel = nil; // The input open now fails synchronously.
+    [link l2capChannelOpenComplete:(id)control status:0];
+    expect(tablet.lastPSM == 0x13 && link.connecting && !control.closed && originalDeadline == [link valueForKey:@"requestTimer"],
+           @"an input failure preserves the working control channel and original deadline");
+    tablet.pendingChannel = input; [[link valueForKey:@"channelRetry"] fire];
+    expect(tablet.lastPSM == 0x13, @"only the missing input channel is reopened");
+    [link l2capChannelOpenComplete:(id)input status:0];
+    expect(link.ready && !originalDeadline.valid && ![link valueForKey:@"channelRetry"], @"one click reaches ready after both failed opens");
+    [link disconnect];
+
+    tablet.pendingChannel = nil; [link connect];
+    retry = [link valueForKey:@"channelRetry"];
+    [link incoming:nil channel:(id)channel(tablet,0x11,13)];
+    [link incoming:nil channel:(id)channel(tablet,0x13,14)];
+    NSUInteger opens = tablet.opens; [retry fire];
+    expect(link.ready && !retry.valid && tablet.opens == opens, @"incoming connections win during backoff");
+    [link disconnect];
+
+    [link connect]; retry = [link valueForKey:@"channelRetry"];
+    opens = tablet.opens; [link cancelConnection]; [retry fire];
+    expect(!link.connecting && !retry.valid && tablet.opens == opens, @"cancel stops scheduled work");
+    [link connect]; retry = [link valueForKey:@"channelRetry"];
+    TestDevice *other = [TestDevice new]; other.addressString = @"other";
+    [link selectTarget:(id)other]; [retry fire];
+    expect(!link.connecting && !retry.valid && other.opens == 0, @"switching devices cancels the old retry");
+    [link selectTarget:(id)tablet];
+
+    opens = tablet.opens;
+    [link connect]; originalDeadline = [link valueForKey:@"requestTimer"];
+    for (int i=0; i<3; i++) {
+        retry = [link valueForKey:@"channelRetry"];
+        expect(retry.valid, @"transient failure schedules a bounded retry"); [retry fire];
+    }
+    expect(tablet.opens == opens+4 && ![link valueForKey:@"channelRetry"] && link.connecting, @"after three retries wait for the peer");
+    [originalDeadline fire];
+    expect(!link.ready && !link.connecting && tablet.opens == opens+4, @"hard deadline ends the original request");
+    puts("PASS: recover control and input without re-pairing, late callbacks, incoming takeover, cancellation and retry limit");
+}
 int main(void) {
     @autoreleasepool {
+        testChannelRetry();
         DeviceLink *link = [DeviceLink new];
         [link setValue:[NSObject new] forKey:@"record"]; // stand-in for a published SDP record
         TestDevice *tablet = [TestDevice new]; tablet.addressString = @"Test";
@@ -139,8 +202,7 @@ int main(void) {
         expect([link valueForKey:@"control"] == tablet.pendingChannel, @"baseband completion starts the new control channel");
         [[link valueForKey:@"timeout"] fire];
         expect(tablet.resets == 1 && !link.connecting, @"give up after a single baseband recovery");
-        expect([link.status isEqualToString:AppText(@"The device is paired without a keyboard service. Unpair it on the device, then pair again from TabRelay.")],
-               @"a host that never opens HID is told to pair again");
+        expect([link.status containsString:AppText(@"control channel")], @"timeout identifies the missing channel");
         tablet.connected = NO;
         [link connect];
         [link cancelConnection];

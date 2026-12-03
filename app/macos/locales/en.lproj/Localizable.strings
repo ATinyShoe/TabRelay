@@ -137,6 +137,6 @@
 "macOS gesture settings" = "macOS gesture settings";
 "Mac key" = "Mac key";
 "Device action" = "Device action";
-"The device is paired without a keyboard service. Unpair it on the device, then pair again from TabRelay." = "The device is paired without a keyboard service. Unpair it on the device, then pair again from TabRelay.";
+"Waiting for the device. You can select your Mac in its Bluetooth settings." = "Waiting for the device. You can select your Mac in its Bluetooth settings.";
 "Low latency pointer" = "Low latency pointer";
 "Limit pointer to 60 Hz" = "Limit pointer to 60 Hz";
